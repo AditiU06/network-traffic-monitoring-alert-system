@@ -81,9 +81,5 @@ Navigate to: **`http://127.0.0.1:8000`**
 - **Analyst Login:** `analyst` / `Demo@12345`
 - **NetOps Login:** `netops` / `Demo@12345`
 
-### Running Version 1
-```cmd
-cd version1
-run_tests.bat
-run_dashboard.bat
+
 ```
