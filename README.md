@@ -10,18 +10,6 @@ This repository hosts the source code, multi-engine architecture, datasets, test
 
 ```
 network-traffic-monitoring-alert-system/
-├── version1/                      # Version 1 (Baseline integrated 4-engine platform)
-│   ├── E1_Concurrent_Log_Processing/   # Log streamer, parser, and models
-│   ├── E2_Threat_Detection/            # Rule-based detection engine (38 Excel rules)
-│   ├── E3_E4_Backend/                  # SQLite persistence & Flask web dashboard
-│   ├── Integration/                    # Orchestration & Cross-engine contracts
-│   ├── logs/                           # Supported Zeek test logs (conn, weird, tunnel)
-│   ├── network_monitor.db              # Pre-seeded SQLite database
-│   ├── run_dashboard.bat               # Dashboard launcher (:8000)
-│   ├── run_tests.bat                   # Test suite runner (92 tests passing)
-│   ├── test_live_system.py             # Live end-to-end multi-log verification
-│   └── README.md                       # Comprehensive Version 1 documentation
-│
 ├── version2/                      # Version 2 (Pure Python E1 Engine & Full Architecture Refinement)
 │   ├── E1_Concurrent_Log_Processing/   # Exclusive Python E1 concurrent parser (18 Zeek types)
 │   │   ├── e1_processor.py             # Multi-format parser, parallel worker pool, psutil benchmark
