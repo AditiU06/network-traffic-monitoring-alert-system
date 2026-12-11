@@ -42,18 +42,6 @@ network-traffic-monitoring-alert-system/
 └── .gitignore                     # Repository-wide ignore rules
 ```
 
----
-
-## Versions Overview
-
-### Version 1 (`version1/` & branch `version1`)
-- **Engine Interaction Pipeline:** Direct in-memory coordination ($E1 \to E3 \to E2 \to E3 \to E4$).
-- **Multi-Log Parsing:** Dynamic `#path` and `#fields` auto-detection for Zeek log files (`conn.log`, `weird.log`, `tunnel.log`, `dpd.log`, `capture_loss.log`, etc.).
-- **Threat Detection:** Complete coverage of all **38 Zeek Excel rules** + supplementary heuristics, with sliding cooldown suppression and max-heap priority ordering.
-- **Concurrency & Performance:** Parallel worker pool (`ProcessPoolExecutor`), delivering **2.1x speedup** on multi-core execution (exceeding NFR-01 target of $\ge 1.5\times$).
-- **Data Management & API:** SQLite 3NF schema with Write-Ahead Logging (WAL), REST API, and interactive Web Dashboard with Role-Based Access Control (`admin`, `analyst`, `netops`).
-- **Test Pass Rate:** **92 / 92 unit and integration tests passing**.
-
 ### Version 2 (`version2/`)
 - **Exclusive Python E1 Log Processing:** Pure Python multi-format concurrent log engine completely decoupled from legacy JVM/Maven artifacts. Located directly in `E1_Concurrent_Log_Processing/`.
 - **Expanded Zeek Format Support (18 Types):** `conn`, `weird`, `notice`, `tunnel`, `dns`, `http`, `ssl`, `x509`, `files`, `ssh`, `ftp`, `smtp`, `dhcp`, `arp`, `dpd`, `capture_loss`, `known_hosts`, and `known_services`.
