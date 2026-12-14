@@ -1,79 +1,107 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "E1BenchmarkMetrics",
-  "description": "Schema for benchmark performance results output by E1.",
+  "description": "Schema for Python E1 compute-only benchmark results using preloaded records.",
   "type": "object",
   "required": [
     "record_count",
     "worker_count",
-    "sequential_duration_ms",
-    "multithreaded_duration_ms",
-    "sequential_throughput",
-    "multithreaded_throughput",
-    "output_parity"
+    "sequential_time_sec",
+    "parallel_time_sec",
+    "sequential_throughput_eps",
+    "parallel_throughput_eps",
+    "equivalence_status"
   ],
   "properties": {
     "record_count": {
       "type": "integer",
       "minimum": 1,
-      "description": "Total number of network events in the benchmark dataset"
+      "description": "Total number of input records in the benchmark dataset"
+    },
+    "valid_record_count": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Number of successfully parsed records"
+    },
+    "malformed_record_count": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Number of invalid/malformed records recorded as parse errors"
     },
     "worker_count": {
       "type": "integer",
       "minimum": 1,
       "maximum": 16,
-      "description": "Number of concurrent worker threads used for multithreaded run"
+      "description": "Number of worker threads used for the multithreaded run"
     },
-    "sequential_duration_ms": {
+    "sequential_time_sec": {
       "type": "number",
       "minimum": 0.0,
-      "description": "Median execution duration in milliseconds for sequential processing"
+      "description": "Median execution duration in seconds for sequential parsing"
     },
-    "multithreaded_duration_ms": {
+    "parallel_time_sec": {
       "type": "number",
       "minimum": 0.0,
-      "description": "Median execution duration in milliseconds for multithreaded processing"
+      "description": "Median execution duration in seconds for multithreaded parsing"
     },
-    "sequential_throughput": {
+    "sequential_throughput_eps": {
       "type": "number",
       "minimum": 0.0,
-      "description": "Sequential throughput in records per second"
+      "description": "Sequential throughput in valid parsed records per second"
     },
-    "multithreaded_throughput": {
+    "parallel_throughput_eps": {
       "type": "number",
       "minimum": 0.0,
-      "description": "Multithreaded throughput in records per second"
+      "description": "Multithreaded throughput in valid parsed records per second"
     },
-    "speedup": {
+    "speedup_ratio": {
       "type": ["number", "null"],
       "minimum": 0.0,
-      "description": "Speedup ratio (sequential_duration / multithreaded_duration)"
+      "description": "Measured speedup ratio (sequential_time_sec / parallel_time_sec)"
     },
-    "sequential_cpu_load": {
+    "sequential_cpu_pct": {
       "type": ["number", "null"],
       "minimum": 0.0,
-      "maximum": 100.0,
-      "description": "Sequential process CPU usage percentage"
+      "description": "Mean process CPU utilization percentage during sequential runs (psutil.Process.cpu_percent)"
     },
-    "multithreaded_cpu_load": {
+    "parallel_cpu_pct": {
       "type": ["number", "null"],
       "minimum": 0.0,
-      "maximum": 100.0,
-      "description": "Multithreaded process CPU usage percentage"
+      "description": "Mean process CPU utilization percentage during multithreaded runs (psutil.Process.cpu_percent)"
     },
-    "sequential_observed_heap_bytes": {
+    "sequential_memory_mb": {
+      "type": ["number", "null"],
+      "minimum": 0.0,
+      "description": "Total process peak RSS memory in MiB during sequential runs (includes baseline and preloaded data)"
+    },
+    "parallel_memory_mb": {
+      "type": ["number", "null"],
+      "minimum": 0.0,
+      "description": "Total process peak RSS memory in MiB during multithreaded runs (includes baseline and preloaded data)"
+    },
+    "equivalence_status": {
+      "type": "string",
+      "enum": ["PASS", "FAIL"],
+      "description": "PASS if sequential and multithreaded parsed events and errors are 100% identical in deterministic order"
+    },
+    "mismatch_count": {
       "type": "integer",
       "minimum": 0,
-      "description": "Sequential observed JVM heap memory occupancy in bytes"
+      "description": "Number of detected event or parse-error mismatches"
     },
-    "multithreaded_observed_heap_bytes": {
+    "warmup_runs": {
       "type": "integer",
       "minimum": 0,
-      "description": "Multithreaded observed JVM heap memory occupancy in bytes"
+      "description": "Number of unmeasured warm-up runs"
     },
-    "output_parity": {
-      "type": "boolean",
-      "description": "True if sequential and multithreaded outputs are 100% identical and in deterministic order"
+    "measured_runs": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Number of alternating measured runs"
+    },
+    "benchmark_scope": {
+      "type": "string",
+      "description": "Benchmark measurement scope identifier (parsing_preloaded_records)"
     }
   }
 }

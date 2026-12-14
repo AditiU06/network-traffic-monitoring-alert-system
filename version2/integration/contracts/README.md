@@ -1,10 +1,10 @@
 # Integration Contracts: Network Traffic Monitoring & Alert System
 
 This directory documents the shared interfaces, payload schemas, field mappings, and protocols connecting:
-- **E1:** Concurrent Log Processing Engine (Java)
-- **E2:** Threat Detection Engine (Python)
-- **E3:** Network Event & Alert Data Management (Python / SQLite)
-- **E4:** REST API & Web Dashboard (Python / Flask)
+- **E1:** Concurrent Log Processing Engine (Python — `e1_log_processing`)
+- **E2:** Threat Detection Engine (Python — `e2_threat_detection`)
+- **E3:** Network Event & Alert Data Management (Python / SQLite — `e3_e4_backend`)
+- **E4:** REST API & Web Dashboard (Python / Flask — `e3_e4_backend`)
 
 ---
 
@@ -48,17 +48,23 @@ When executed in benchmark mode, E1 outputs performance metrics matching [`e1_be
 ```json
 {
   "record_count": 100000,
+  "valid_record_count": 100000,
+  "malformed_record_count": 0,
   "worker_count": 4,
-  "sequential_duration_ms": 12450.5,
-  "multithreaded_duration_ms": 4890.2,
-  "sequential_throughput": 8031.8,
-  "multithreaded_throughput": 20448.9,
-  "speedup": 2.55,
-  "sequential_cpu_load": 95.5,
-  "multithreaded_cpu_load": 380.2,
-  "sequential_observed_heap_bytes": 245000000,
-  "multithreaded_observed_heap_bytes": 268000000,
-  "output_parity": true
+  "sequential_time_sec": 12.4505,
+  "parallel_time_sec": 4.8902,
+  "sequential_throughput_eps": 8031.8,
+  "parallel_throughput_eps": 20448.9,
+  "speedup_ratio": 2.55,
+  "sequential_cpu_pct": 95.5,
+  "parallel_cpu_pct": 280.2,
+  "sequential_memory_mb": 233.65,
+  "parallel_memory_mb": 255.58,
+  "equivalence_status": "PASS",
+  "mismatch_count": 0,
+  "warmup_runs": 2,
+  "measured_runs": 5,
+  "benchmark_scope": "parsing_preloaded_records"
 }
 ```
 
@@ -154,5 +160,5 @@ All REST API errors and integration pipeline failures conform to:
 Common Error Codes:
 - `RUN_NOT_FOUND`: Specified run ID does not exist.
 - `INVALID_INPUT`: Malformed parameters or file path outside containment root.
-- `E1_EXECUTION_FAILURE`: Non-zero exit code or timeout from Java processing engine.
+- `E1_EXECUTION_FAILURE`: Unhandled execution or parsing failure from the Python E1 log processing engine.
 - `E2_DETECTION_FAILURE`: Unhandled error during threat detection evaluation.

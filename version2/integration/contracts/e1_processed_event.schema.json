@@ -1,14 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "E1ProcessedEvent",
-  "description": "Schema for a single processed and enriched network event produced by E1 in JSON or NDJSON stream.",
+  "description": "Schema for a single processed and enriched network event produced by E1.",
   "type": "object",
   "required": [
     "record_ordinal",
-    "timestamp",
-    "uid",
-    "source_ip",
-    "destination_ip"
+    "timestamp"
   ],
   "properties": {
     "record_ordinal": {
@@ -19,36 +16,35 @@
     "timestamp": {
       "type": "string",
       "format": "date-time",
-      "description": "ISO-8601 UTC timestamp of the connection"
+      "description": "ISO-8601 UTC timestamp of the event"
     },
     "uid": {
-      "type": "string",
-      "description": "Zeek unique connection identifier"
+      "type": ["string", "null"],
+      "description": "Zeek unique connection identifier (null when absent)"
     },
     "source_ip": {
-      "type": "string",
-      "description": "Originator IP address (IPv4 or IPv6)"
+      "type": ["string", "null"],
+      "description": "Originator IPv4 or IPv6 address (null when unavailable)"
     },
     "source_port": {
       "type": ["integer", "null"],
       "minimum": 0,
       "maximum": 65535,
-      "description": "Originator TCP/UDP port (null for ICMP)"
+      "description": "Originator TCP/UDP port (null for ICMP or when unavailable)"
     },
     "destination_ip": {
-      "type": "string",
-      "description": "Responder IP address (IPv4 or IPv6)"
+      "type": ["string", "null"],
+      "description": "Responder IPv4 or IPv6 address (null when unavailable)"
     },
     "destination_port": {
       "type": ["integer", "null"],
       "minimum": 0,
       "maximum": 65535,
-      "description": "Responder TCP/UDP port (null for ICMP)"
+      "description": "Responder TCP/UDP port (null for ICMP or when unavailable)"
     },
     "protocol": {
-      "type": "string",
-      "enum": ["tcp", "udp", "icmp"],
-      "description": "Transport protocol name (lowercase)"
+      "type": ["string", "null"],
+      "description": "Transport protocol name (e.g. tcp, udp, icmp, or null when unavailable)"
     },
     "service": {
       "type": ["string", "null"],
@@ -70,7 +66,7 @@
       "description": "Responder payload bytes"
     },
     "conn_state": {
-      "type": "string",
+      "type": ["string", "null"],
       "description": "Zeek connection state string (SF, S0, REJ, etc.)"
     },
     "history": {
@@ -87,15 +83,27 @@
       "minimum": 0,
       "description": "Responder packet count"
     },
+    "icmp_type": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "maximum": 255,
+      "description": "ICMP message type (0-255, null for non-ICMP or unset)"
+    },
+    "icmp_code": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "maximum": 255,
+      "description": "ICMP message code (0-255, null for non-ICMP or unset)"
+    },
     "total_bytes": {
       "type": ["integer", "null"],
       "minimum": 0,
-      "description": "E1 enriched: sum of orig_bytes and resp_bytes"
+      "description": "E1 enriched: sum of available orig_bytes and resp_bytes"
     },
     "total_packets": {
       "type": ["integer", "null"],
       "minimum": 0,
-      "description": "E1 enriched: sum of orig_pkts and resp_pkts"
+      "description": "E1 enriched: sum of available orig_pkts and resp_pkts"
     },
     "bytes_per_packet": {
       "type": ["number", "null"],
@@ -106,6 +114,31 @@
       "type": ["number", "null"],
       "minimum": 0.0,
       "description": "E1 enriched: orig_bytes / resp_bytes"
+    },
+    "log_source": {
+      "type": ["string", "null"],
+      "description": "Zeek log source type (conn, weird, tunnel, capture_loss, etc.)"
+    },
+    "weird_name": {
+      "type": ["string", "null"],
+      "description": "Zeek weird anomaly name"
+    },
+    "notice_type": {
+      "type": ["string", "null"],
+      "description": "Zeek notice type"
+    },
+    "percent_lost": {
+      "type": ["number", "null"],
+      "description": "Packet loss percentage (capture_loss.log)"
+    },
+    "acks": {
+      "type": ["integer", "null"],
+      "description": "Acknowledgement count (capture_loss.log)"
+    },
+    "attributes": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Structured preservation of remaining source-specific attributes"
     }
   }
 }

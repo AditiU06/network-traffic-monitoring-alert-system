@@ -30,9 +30,13 @@ env/
 .pytest_cache/
 .cache
 
-# SQLite WAL and lock files (don't commit transient locks)
+# SQLite database, WAL, and lock files (don't commit local DB or transient locks)
+version2/network_monitor.db
 *.db-wal
 *.db-shm
+
+# Local scratch/uploaded sample logs
+version2/logs/conn.log.txt
 
 # IDE / OS files
 .vscode/
