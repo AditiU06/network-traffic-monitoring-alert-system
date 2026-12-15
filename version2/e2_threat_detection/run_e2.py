@@ -1,56 +1,71 @@
-"""Command-line runner.
+"""Command-line runner for Engine 2 (E2) Threat Detection.
 
-Demo with a JSONL file (one event per line) and an in-memory stand-in for E3:
+Demo with a JSONL file (one event per line) and the in-memory E3 stand-in:
     python run_e2.py --events sample_data/sample_events.jsonl --run-id RUN1
 
-Against the real E3 (adapter class you or Soham write, implementing E3Interface):
+Against the real E3 SQLite database:
+    python run_e2.py --e3-db ../network_monitor.db --run-id <run_id>
+
+Against a custom E3Interface implementation:
     python run_e2.py --e3 my_e3_adapter:RealE3 --run-id 42
 """
+from __future__ import annotations
+
 import argparse
 import importlib
 import json
 import sys
+from pathlib import Path
+
+_e2_root = Path(__file__).resolve().parent
+if str(_e2_root) not in sys.path:
+    sys.path.insert(0, str(_e2_root))
 
 from e2_engine import E2Config, E2Engine, InMemoryE3
 
 
-def main():
-    p = argparse.ArgumentParser()
-    p.add_argument("--run-id", required=True)
-    p.add_argument("--events", help="JSONL file loaded into the in-memory E3 stand-in")
-    p.add_argument("--e3", help="module:Class of a real E3Interface implementation")
-    p.add_argument("--e3-db", help="Path to SQLite database file to connect via E3ServiceAdapter")
-    p.add_argument("--out", help="write the alerts stored in E3 to this JSONL file (demo mode)")
-    p.add_argument("--cooldown", type=float, help="override cooldown seconds")
-    a = p.parse_args()
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run E2 threat detection on a run.")
+    parser.add_argument("--run-id", required=True)
+    parser.add_argument("--events", help="JSONL file loaded into the in-memory E3 stand-in")
+    parser.add_argument("--e3", help="module:Class of a real E3Interface implementation")
+    parser.add_argument("--e3-db", help="Path to SQLite database file to connect via E3ServiceAdapter")
+    parser.add_argument("--out", help="Write the alerts stored in E3 to this JSONL file (demo mode)")
+    parser.add_argument("--cooldown", type=float, help="Override cooldown seconds")
+    args = parser.parse_args()
 
     cfg = E2Config()
-    if a.cooldown is not None:
-        cfg.cooldown_sec = a.cooldown
-    if a.e3_db:
+    if args.cooldown is not None:
+        cfg.cooldown_sec = args.cooldown
+    if args.e3_db:
         from e2_engine.e3_adapter import E3ServiceAdapter
-        e3 = E3ServiceAdapter(a.e3_db)
-    elif a.e3:
-        mod, cls = a.e3.split(":")
-        e3 = getattr(importlib.import_module(mod), cls)()
-    elif a.events:
+        e3 = E3ServiceAdapter(args.e3_db)
+    elif args.e3:
+        mod_name, cls_name = args.e3.split(":")
+        e3 = getattr(importlib.import_module(mod_name), cls_name)()
+    elif args.events:
         e3 = InMemoryE3()
-        with open(a.events, encoding="utf-8") as fh:
-            e3.add_events(a.run_id, [json.loads(l) for l in fh if l.strip()])
+        with open(args.events, encoding="utf-8") as fh:
+            e3.add_events(args.run_id, [json.loads(line) for line in fh if line.strip()])
     else:
-        sys.exit("give --events FILE or --e3 module:Class")
+        sys.exit("give --events FILE, --e3-db DB_PATH, or --e3 module:Class")
 
-    summary = E2Engine(e3, cfg).run(a.run_id)
+    summary = E2Engine(e3, cfg).run(args.run_id)
     if isinstance(e3, InMemoryE3):
-        ranked = sorted(e3.alerts.values(), key=lambda x: (-x["priority"], x["event_time"], x["rule_id"], x["source_ip"] or ""))
+        ranked = sorted(
+            e3.alerts.values(),
+            key=lambda item: (-item["priority"], item["event_time"], item["rule_id"], item["source_ip"] or ""),
+        )
         print(f"{'SEVERITY':9} {'RULE':5} {'ALERT TYPE':42} {'SRC':16} {'DST':16} EVENTS")
-        for x in ranked:
-            print(f"{x['severity']:9} {x['rule_id']:5} {x['alert_type'][:42]:42} {str(x['source_ip']):16} "
-                  f"{str(x['destination_ip']):16} {len(x['related_event_ids'])}")
-        if a.out:
-            with open(a.out, "w", encoding="utf-8") as fh:
-                for x in ranked:
-                    fh.write(json.dumps(x) + "\n")
+        for alert in ranked:
+            print(
+                f"{alert['severity']:9} {alert['rule_id']:5} {alert['alert_type'][:42]:42} "
+                f"{str(alert['source_ip']):16} {str(alert['destination_ip']):16} {len(alert['related_event_ids'])}"
+            )
+        if args.out:
+            with open(args.out, "w", encoding="utf-8") as fh:
+                for alert in ranked:
+                    fh.write(json.dumps(alert) + "\n")
     print("\nDETECTION SUMMARY")
     print(json.dumps(summary.to_dict(), indent=2))
 

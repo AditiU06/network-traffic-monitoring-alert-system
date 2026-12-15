@@ -1,23 +1,23 @@
-{"event_id": 1, "ts": 1760000000, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40000, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "tls_version": "TLSv1.3", "checksum_valid": true}
-{"event_id": 2, "ts": 1760000001, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40001, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "tls_version": "TLSv1.3", "checksum_valid": true}
-{"event_id": 3, "ts": 1760000002, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40002, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "tls_version": "TLSv1.3", "checksum_valid": true}
-{"event_id": 4, "ts": 1760000003, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40003, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "tls_version": "TLSv1.3", "checksum_valid": true}
-{"event_id": 5, "ts": 1760000004, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40004, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "tls_version": "TLSv1.3", "checksum_valid": true}
-{"event_id": 6, "ts": 1760000005, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40005, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "tls_version": "TLSv1.3", "checksum_valid": true}
-{"event_id": 7, "ts": 1760000006, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40006, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "tls_version": "TLSv1.3", "checksum_valid": true}
-{"event_id": 8, "ts": 1760000007, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40007, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "tls_version": "TLSv1.3", "checksum_valid": true}
-{"event_id": 9, "ts": 1760000008, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40008, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "tls_version": "TLSv1.3", "checksum_valid": true}
-{"event_id": 10, "ts": 1760000009, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40009, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "tls_version": "TLSv1.3", "checksum_valid": true}
-{"event_id": 11, "ts": 1760000010, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40010, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "tls_version": "TLSv1.3", "checksum_valid": true}
-{"event_id": 12, "ts": 1760000011, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40011, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "tls_version": "TLSv1.3", "checksum_valid": true}
-{"event_id": 13, "ts": 1760000012, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40012, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "tls_version": "TLSv1.3", "checksum_valid": true}
-{"event_id": 14, "ts": 1760000013, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40013, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "tls_version": "TLSv1.3", "checksum_valid": true}
-{"event_id": 15, "ts": 1760000014, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40014, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "tls_version": "TLSv1.3", "checksum_valid": true}
-{"event_id": 16, "ts": 1760000015, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40015, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "tls_version": "TLSv1.3", "checksum_valid": true}
-{"event_id": 17, "ts": 1760000016, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40016, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "tls_version": "TLSv1.3", "checksum_valid": true}
-{"event_id": 18, "ts": 1760000017, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40017, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "tls_version": "TLSv1.3", "checksum_valid": true}
-{"event_id": 19, "ts": 1760000018, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40018, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "tls_version": "TLSv1.3", "checksum_valid": true}
-{"event_id": 20, "ts": 1760000019, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40019, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "tls_version": "TLSv1.3", "checksum_valid": true}
+{"event_id": 1, "ts": 1760000000, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40000, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "checksum_valid": true}
+{"event_id": 2, "ts": 1760000001, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40001, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "checksum_valid": true}
+{"event_id": 3, "ts": 1760000002, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40002, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "checksum_valid": true}
+{"event_id": 4, "ts": 1760000003, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40003, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "checksum_valid": true}
+{"event_id": 5, "ts": 1760000004, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40004, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "checksum_valid": true}
+{"event_id": 6, "ts": 1760000005, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40005, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "checksum_valid": true}
+{"event_id": 7, "ts": 1760000006, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40006, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "checksum_valid": true}
+{"event_id": 8, "ts": 1760000007, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40007, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "checksum_valid": true}
+{"event_id": 9, "ts": 1760000008, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40008, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "checksum_valid": true}
+{"event_id": 10, "ts": 1760000009, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40009, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "checksum_valid": true}
+{"event_id": 11, "ts": 1760000010, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40010, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "checksum_valid": true}
+{"event_id": 12, "ts": 1760000011, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40011, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "checksum_valid": true}
+{"event_id": 13, "ts": 1760000012, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40012, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "checksum_valid": true}
+{"event_id": 14, "ts": 1760000013, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40013, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "checksum_valid": true}
+{"event_id": 15, "ts": 1760000014, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40014, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "checksum_valid": true}
+{"event_id": 16, "ts": 1760000015, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40015, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "checksum_valid": true}
+{"event_id": 17, "ts": 1760000016, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40016, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "checksum_valid": true}
+{"event_id": 18, "ts": 1760000017, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40017, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "checksum_valid": true}
+{"event_id": 19, "ts": 1760000018, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40018, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "checksum_valid": true}
+{"event_id": 20, "ts": 1760000019, "proto": "tcp", "src_ip": "10.0.0.10", "src_port": 40019, "dst_ip": "93.184.216.34", "dst_port": 443, "conn_state": "SF", "tcp_flags": "SA", "checksum_valid": true}
 {"event_id": 21, "ts": 1760000100, "proto": "tcp", "src_ip": "198.51.100.7", "src_port": 50000, "dst_ip": "10.0.0.20", "dst_port": 1000, "conn_state": "REJ"}
 {"event_id": 22, "ts": 1760000101, "proto": "tcp", "src_ip": "198.51.100.7", "src_port": 50000, "dst_ip": "10.0.0.20", "dst_port": 1001, "conn_state": "REJ"}
 {"event_id": 23, "ts": 1760000102, "proto": "tcp", "src_ip": "198.51.100.7", "src_port": 50000, "dst_ip": "10.0.0.20", "dst_port": 1002, "conn_state": "REJ"}
@@ -63,7 +63,6 @@
 {"event_id": 63, "ts": 1760000300, "proto": "tcp", "src_ip": "198.51.100.9", "dst_ip": "10.0.0.20", "dst_port": 80, "tcp_flags": "FUP"}
 {"event_id": 64, "ts": 1760000310, "log_source": "weird", "name": "fragment_overlap", "src_ip": "198.51.100.10", "dst_ip": "10.0.0.20"}
 {"event_id": 65, "ts": 1760000320, "proto": "tcp", "src_ip": "10.0.0.11", "dst_ip": "10.0.0.20", "dst_port": 8080, "checksum_valid": "bad"}
-{"event_id": 66, "ts": 1760000330, "proto": "tcp", "src_ip": "10.0.0.12", "dst_ip": "10.0.0.30", "dst_port": 443, "tls_version": "TLSv10"}
 {"event_id": 67, "ts": 1760000340, "proto": "tcp", "src_ip": "10.0.0.13", "dst_ip": "203.0.113.66", "dst_port": 443}
 {"event_id": 68, "ts": 1760000345, "proto": "tcp", "src_ip": "2001:db8::bad", "dst_ip": "2001:db8::1", "dst_port": 443}
 {"event_id": 69, "ts": 1760000400, "proto": "icmp", "icmp_type": 8, "src_ip": "198.51.100.20", "dst_ip": "10.0.2.1"}

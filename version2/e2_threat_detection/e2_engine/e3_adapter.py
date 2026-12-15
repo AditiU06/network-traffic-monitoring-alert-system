@@ -15,11 +15,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
 # Ensure E3 backend package root is on sys.path
-_backend_root = Path(__file__).resolve().parent.parent.parent / "E3_E4_Backend" / "backend"
+_backend_root = Path(__file__).resolve().parent.parent.parent / "e3_e4_backend"
 if _backend_root.exists() and str(_backend_root) not in sys.path:
     sys.path.insert(0, str(_backend_root))
 
-from e2_engine.e3_client import E3Interface, EventPage, SaveResult
+from e2_engine.e3_interface import E3Interface, EventPage, SaveResult
 
 
 class E3ServiceAdapter(E3Interface):

@@ -57,6 +57,10 @@
       "trigger_text": "Failed connections to 15 or more unique ports on one victim within 5 min",
       "indicates": "Vertical scan / reconnaissance",
       "default_behavior": "Notice (when script loaded)",
+      "cooldown_key_fields": [
+        "src_ip",
+        "dst_ip"
+      ],
       "detectors": [
         {
           "type": "window_unique",
@@ -979,6 +983,10 @@
       "severity": "HIGH",
       "trigger_text": "100 or more SYN-only connection attempts from one source to one destination port within 10 s",
       "indicates": "Denial of service by SYN flooding",
+      "cooldown_key_fields": [
+        "src_ip",
+        "dst_ip"
+      ],
       "detectors": [
         {
           "type": "window_combo",
@@ -1067,6 +1075,10 @@
       "severity": "HIGH",
       "trigger_text": "100 or more ICMP echo requests from one source to one destination within 10 s",
       "indicates": "ICMP denial of service",
+      "cooldown_key_fields": [
+        "src_ip",
+        "dst_ip"
+      ],
       "detectors": [
         {
           "type": "window_combo",
@@ -1126,36 +1138,15 @@
       "note": "PROPOSED DEFAULT - not in the Excel sheet; confirm with team"
     },
     {
-      "rule_id": "S05",
-      "name": "Weak or outdated TLS version",
-      "severity": "MEDIUM",
-      "trigger_text": "TLS/SSL handshake using SSLv2, SSLv3, TLSv1.0 or TLSv1.1",
-      "indicates": "Deprecated protocol version, downgrade or legacy client/server",
-      "detectors": [
-        {
-          "type": "match",
-          "filter": {
-            "tls_version": {
-              "in": [
-                "SSLv2",
-                "SSLv3",
-                "TLSv1.0",
-                "TLSv1.1"
-              ]
-            }
-          }
-        }
-      ],
-      "origin": "supplementary",
-      "log_source": "(not in Excel)",
-      "note": "PROPOSED DEFAULT - not in the Excel sheet; confirm with team"
-    },
-    {
       "rule_id": "S06",
       "name": "Blacklisted IP address",
       "severity": "HIGH",
       "trigger_text": "Source or destination IPv4/IPv6 address is in the blacklist",
       "indicates": "Communication with a known-bad host",
+      "cooldown_key_fields": [
+        "src_ip",
+        "dst_ip"
+      ],
       "detectors": [
         {
           "type": "blacklist"

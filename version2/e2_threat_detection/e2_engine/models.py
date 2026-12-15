@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import Any, Dict, FrozenSet, List, Optional
+from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 
 class Severity(IntEnum):
@@ -15,7 +15,7 @@ class Severity(IntEnum):
     CRITICAL = 4
 
     @classmethod
-    def parse(cls, value) -> "Severity":
+    def parse(cls, value: Any) -> "Severity":
         if isinstance(value, cls):
             return value
         try:
@@ -42,7 +42,6 @@ class NetEvent:
     icmp_type: Optional[int] = None
     checksum_valid: Optional[bool] = None           # TCP/UDP/ICMP checksum
     ip_checksum_valid: Optional[bool] = None
-    tls_version: Optional[str] = None
     percent_lost: Optional[float] = None            # capture_loss.log
     acks: Optional[int] = None                      # capture_loss.log
     history: Optional[str] = None                   # Zeek conn.log history (e.g. ShADFfa, Sr, S0)
@@ -51,6 +50,13 @@ class NetEvent:
     orig_pkts: Optional[int] = None                 # packet count from originator
     resp_pkts: Optional[int] = None                 # packet count from responder
     labels: FrozenSet[str] = frozenset()            # lower-case weird / notice names
+    record_ordinal: Optional[int] = None            # preserved record ordinal from canonical contract
+    attributes: Dict[str, Any] = field(default_factory=dict)  # structured source-specific attributes
+    icmp_code: Optional[int] = None
+    ip_version: Optional[int] = None
+    ip_protocol: Optional[int] = None
+    source_format: Optional[str] = None
+    record_type: Optional[str] = None
 
 
 @dataclass
@@ -67,6 +73,7 @@ class Rule:
     cooldown_sec: Optional[float] = None
     enabled: bool = True
     note: str = ""
+    cooldown_key_fields: Optional[List[str]] = None
 
 
 @dataclass
@@ -119,7 +126,7 @@ class Alert:
             "run_id": self.run_id,
         }
 
-    def fingerprint(self):
+    def fingerprint(self) -> Tuple[Any, ...]:
         """Run-independent identity used to compare sequential vs multithreaded
         results (NFR-03). Excludes alert_id, run_id and detected_at."""
         return (self.rule_id, self.severity, self.priority, self.event_time,
@@ -127,7 +134,12 @@ class Alert:
                 self.destination_port, tuple(map(str, self.related_event_ids)))
 
 
-def make_alert_id(run_id, rule_id, src_ip, trigger_event_id) -> str:
+def make_alert_id(
+    run_id: Optional[str],
+    rule_id: str,
+    src_ip: Optional[str],
+    trigger_event_id: Any,
+) -> str:
     """Deterministic: the same run + rule + IP + trigger event always gives the
     same ID, so a retry or a re-run produces the *same* alert, which E3 can
     recognise and ignore instead of storing twice."""

@@ -1,9 +1,7 @@
-"""The ONLY door between E2 and E3.
+"""Interface contract between Engine 2 (E2) and Engine 3 (E3).
 
-E3's code was not available when this was written, so this file defines the MINIMUM
-interface E2 needs (E3Interface). Soham (E3) either implements these 3 methods, or
-you write a thin adapter class around E3's existing functions. E2 never touches
-the database or the log files.
+Defines `E3Interface` (implemented by `E3ServiceAdapter` for real SQLite persistence)
+and `InMemoryE3` (in-memory stand-in used by isolated unit tests and CLI demos).
 """
 from __future__ import annotations
 
@@ -25,54 +23,56 @@ class SaveResult:
 
 
 class E3Interface(ABC):
+    """Minimum storage interface required by E2Engine."""
+
     @abstractmethod
     def get_run_status(self, run_id: str) -> str:
-        """'COMPLETED' once E1 has finished storing every event of the run."""
+        """Return run status (e.g. 'COMPLETED') for ``run_id``."""
 
     @abstractmethod
     def fetch_events(self, run_id: str, cursor: Optional[Any] = None, limit: int = 5000) -> EventPage:
-        """Parsed events of one run, page by page (cursor=None for the first page)."""
+        """Fetch parsed events of one run, page by page (cursor=None for the first page)."""
 
     @abstractmethod
     def save_alerts(self, alerts: List[Dict[str, Any]]) -> SaveResult:
-        """Store alerts. Must be idempotent on alert_id (ignore, do not fail, on duplicates).
-        Raise any exception on failure; E2 will retry and keep the alerts queued."""
+        """Store alerts idempotently on alert_id; raise on failure so E2 retries."""
 
     def mark_run_evaluated(self, run_id: str, summary: Dict[str, Any]) -> None:
-        """Optional: let E3 record that E2 finished this run. Default: do nothing."""
+        """Optional hook to record that E2 finished evaluating ``run_id``."""
 
 
 class InMemoryE3(E3Interface):
-    """Stand-in for E3 used by the tests and the demo. NOT a database."""
+    """In-memory stand-in for E3 used by unit tests and offline CLI demos."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.events: Dict[str, List[Dict[str, Any]]] = {}
         self.status: Dict[str, str] = {}
         self.alerts: Dict[str, Dict[str, Any]] = {}
         self.evaluated: Dict[str, Dict[str, Any]] = {}
 
-    def add_events(self, run_id: str, events: Iterable[Dict[str, Any]], status: str = "COMPLETED"):
+    def add_events(self, run_id: str, events: Iterable[Dict[str, Any]], status: str = "COMPLETED") -> None:
         self.events.setdefault(run_id, []).extend(events)
         self.status[run_id] = status
 
-    def get_run_status(self, run_id):
+    def get_run_status(self, run_id: str) -> str:
         return self.status.get(run_id, "UNKNOWN")
 
-    def fetch_events(self, run_id, cursor=None, limit=5000):
+    def fetch_events(self, run_id: str, cursor: Optional[Any] = None, limit: int = 5000) -> EventPage:
         data = self.events.get(run_id, [])
         start = cursor or 0
         end = start + limit
         return EventPage(data[start:end], end if end < len(data) else None)
 
-    def save_alerts(self, alerts):
-        ins = dup = 0
-        for a in alerts:
-            if a["alert_id"] in self.alerts:
-                dup += 1
+    def save_alerts(self, alerts: List[Dict[str, Any]]) -> SaveResult:
+        inserted = 0
+        duplicates = 0
+        for alert in alerts:
+            if alert["alert_id"] in self.alerts:
+                duplicates += 1
             else:
-                self.alerts[a["alert_id"]] = a
-                ins += 1
-        return SaveResult(ins, dup)
+                self.alerts[alert["alert_id"]] = alert
+                inserted += 1
+        return SaveResult(inserted, duplicates)
 
-    def mark_run_evaluated(self, run_id, summary):
+    def mark_run_evaluated(self, run_id: str, summary: Dict[str, Any]) -> None:
         self.evaluated[run_id] = summary

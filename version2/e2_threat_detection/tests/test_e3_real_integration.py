@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 # Ensure E3 backend package root is on sys.path
-backend_dir = Path(__file__).resolve().parent.parent.parent / "E3_E4_Backend" / "backend"
+backend_dir = Path(__file__).resolve().parent.parent.parent / "e3_e4_backend"
 if backend_dir.exists() and str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 

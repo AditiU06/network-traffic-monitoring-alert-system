@@ -1,12 +1,15 @@
-import os, random, sys, unittest
+import os
+import random
+import sys
+import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import openpyxl
 from e2_engine import E2Config, E2Engine, InMemoryE3, EventPage, SaveResult
-from e2_engine.e3_client import E3Interface
+from e2_engine.e3_interface import E3Interface
 from e2_engine.heap import AlertMaxHeap
 from e2_engine.models import Alert, Severity
-from e2_engine.normalizer import parse_flags, parse_tls, normalize_event, EventValidationError
+from e2_engine.normalizer import parse_flags, normalize_event, EventValidationError
 from e2_engine.config import DEFAULT_RULES_PATH
 
 XLSX = os.path.join(os.path.dirname(DEFAULT_RULES_PATH), "zeek_network_transport_alerts.xlsx")
@@ -131,11 +134,40 @@ class TestSupplementary(unittest.TestCase):
         for flags in ("S", "SA", "FA"):
             self.assertNotIn("S04", rules_of(detect([ev(1, proto="tcp", tcp_flags=flags, src_ip="1.1.1.1")])[0]))
 
-    def test_tls(self):
-        for v in ("SSLv3", "TLSv10", "TLSv1.1", "TLS 1.0"):
-            self.assertIn("S05", rules_of(detect([ev(1, tls_version=v, src_ip="1.1.1.1")])[0]), v)
-        for v in ("TLSv12", "TLSv1.3"):
-            self.assertNotIn("S05", rules_of(detect([ev(1, tls_version=v, src_ip="1.1.1.1")])[0]), v)
+    def test_conn_history_sf_without_tcp_flags_does_not_trigger_s04(self):
+        a, _ = detect([ev(1, proto="tcp", conn_state="SH", history="SF", src_ip="1.1.1.1", dst_ip="10.0.0.1")])
+        self.assertNotIn("S04", rules_of(a))
+
+    def test_ipv6_icmp_sweep_and_traceroute_detection(self):
+        sweep_v6 = [
+            ev(i, 1000 + i, proto="icmp", icmp_type=128, icmp_code=0,
+               src_ip="2001:db8::10", dst_ip=f"2001:db8::10{i}", ip_version=6, ip_protocol=58)
+            for i in range(10)
+        ]
+        alerts, _ = detect(sweep_v6)
+        self.assertIn("S02", rules_of(alerts))
+
+        low_v6 = ev(100, 2000, src_ip="2001:db8::10", dst_ip="2001:db8::99", ttl=1, proto="udp", ip_version=6)
+        te_v6 = [
+            ev(101 + i, 2001 + i, proto="icmp", icmp_type=3, icmp_code=0,
+               src_ip=f"2001:db8:9::{i+1}", dst_ip="2001:db8::10", ip_version=6, ip_protocol=58)
+            for i in range(3)
+        ]
+        tr_alerts, _ = detect([low_v6, *te_v6])
+        self.assertIn("R14", rules_of(tr_alerts))
+
+    def test_ipv6_icmp_label_normalization(self):
+        norm = normalize_event(ev(1, 1000, proto="ipv6-icmp", icmp_type=128, icmp_code=0,
+                                  src_ip="2001:db8::10", dst_ip="2001:db8::20"))
+        self.assertEqual(norm.proto, "icmp")
+        self.assertEqual(norm.ip_protocol, 58)
+
+        sweep = [
+            ev(i, 1000 + i, proto="ipv6-icmp", icmp_type=128, icmp_code=0,
+               src_ip="2001:db8::10", dst_ip=f"2001:db8::10{i}")
+            for i in range(10)
+        ]
+        self.assertIn("S02", rules_of(detect(sweep)[0]))
 
     def test_blacklist_ipv4_ipv6_either_side(self):
         self.assertIn("S06", rules_of(detect([ev(1, src_ip="203.0.113.66", dst_ip="10.0.0.1")])[0]))
@@ -221,7 +253,7 @@ class TestNegativeAndBoundary(unittest.TestCase):
 
     def test_benign_record_no_alert(self):
         self.assertEqual(detect([ev(1, proto="tcp", src_ip="10.0.0.1", dst_ip="10.0.0.2", src_port=5000, dst_port=443,
-                                    conn_state="SF", tls_version="TLSv1.3")])[0], [])
+                                    conn_state="SF")])[0], [])
 
 
 class TestInvalidAndOptionalFields(unittest.TestCase):
@@ -241,12 +273,10 @@ class TestInvalidAndOptionalFields(unittest.TestCase):
             self.assertIsNone(al[k])
         self.assertEqual(s.errors, 0)
 
-    def test_flag_and_tls_parsers(self):
+    def test_flag_parser(self):
         self.assertEqual(parse_flags(0x29), frozenset("FPU"))
         self.assertEqual(parse_flags("NONE"), frozenset())
         self.assertIsNone(parse_flags(""))
-        self.assertEqual(parse_tls("TLSv13"), "TLSv1.3")
-        self.assertEqual(parse_tls("SSLv3"), "SSLv3")
 
     def test_zeek_style_field_names_and_timestamps(self):
         e = normalize_event({"event_id": 1, "ts": "2026-01-01T00:00:00Z", "id.orig_h": "10.0.0.1", "id.resp_p": "443", "id.orig_p": "-"})
@@ -276,6 +306,21 @@ class TestCooldown(unittest.TestCase):
         self.assertEqual(sum(1 for x in a if x.rule_id == "R02"), 1)
         self.assertGreater(s.alerts_suppressed, 100)
 
+    def test_per_rule_cooldown_key_fields_src_and_dst_ip(self):
+        evs = [
+            ev(1, 1000, proto="tcp", src_ip="203.0.113.66", dst_ip="10.0.0.1", dst_port=443),
+            ev(2, 1001, proto="tcp", src_ip="203.0.113.66", dst_ip="10.0.0.2", dst_port=443),
+            ev(3, 1002, proto="tcp", src_ip="203.0.113.66", dst_ip="10.0.0.1", dst_port=443),
+        ]
+        a, s = detect(evs, cooldown_sec=300)
+        s06 = [x for x in a if x.rule_id == "S06"]
+        self.assertEqual(len(s06), 2)
+        self.assertEqual(s.alerts_suppressed, 1)
+
+    def test_prune_every_zero_does_not_crash(self):
+        a, s = detect([self.ws(1000), self.ws(1001)], cooldown_sec=300, prune_every=0)
+        self.assertEqual((len(a), s.alerts_suppressed), (1, 1))
+
 
 class TestHeapAndOrdering(unittest.TestCase):
     def mk(self, i, pri, t=1.0, rid="R01", ip="1.1.1.1"):
@@ -304,6 +349,24 @@ class TestHeapAndOrdering(unittest.TestCase):
         a, _ = detect(evs)
         self.assertEqual([x.severity for x in a], ["CRITICAL", "HIGH", "MEDIUM", "LOW"])
         self.assertEqual([x.priority for x in a], [4, 3, 2, 1])
+
+    def test_heap_peek_and_empty_guards(self):
+        h = AlertMaxHeap()
+        with self.assertRaises(IndexError):
+            h.peek()
+        with self.assertRaises(IndexError):
+            h.pop()
+        h.push(self.mk(1, 1))
+        h.push(self.mk(2, 4))
+        self.assertEqual(h.peek().alert_id, "A2")
+        self.assertEqual(len(h), 2)
+        self.assertEqual(h.pop().alert_id, "A2")
+        self.assertEqual(h.peek().alert_id, "A1")
+
+    def test_config_from_dict(self):
+        cfg = E2Config.from_dict({"cooldown_sec": 60.0, "page_size": 100, "unknown_key": "ignored"})
+        self.assertEqual(cfg.cooldown_sec, 60.0)
+        self.assertEqual(cfg.page_size, 100)
 
 
 class TestConsistencyAndIdempotency(unittest.TestCase):
@@ -357,10 +420,10 @@ class TestConsistencyAndIdempotency(unittest.TestCase):
         self.assertEqual(s.total_events_received, len(self.dataset()) + 1)
         self.assertEqual(s.events_evaluated, len(self.dataset()))
         self.assertEqual(s.errors, 1)
-        self.assertEqual(s.rules_loaded, 45)
+        self.assertEqual(s.rules_loaded, 44)
         self.assertGreater(s.alerts_generated, 0)
         self.assertEqual(sum(s.alerts_by_severity.values()), s.alerts_generated)
-        self.assertIn("S05", s.rules_without_eligible_data)   # no TLS data in this dataset
+        self.assertIn("S04", s.rules_without_eligible_data)   # no tcp_flags data in this dataset
         self.assertNotIn("R03", s.rules_without_eligible_data) # dataset has weird-type records
 
 
