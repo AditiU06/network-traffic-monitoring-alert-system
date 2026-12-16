@@ -448,9 +448,19 @@ class TestE3Failures(unittest.TestCase):
         e = E2Engine(e3, E2Config(retry_delay_sec=0), blacklist=BL, sleep=lambda x: None)
         s = e.run("R")
         self.assertEqual((s.alerts_sent, s.alerts_pending), (0, 1))
+        self.assertNotIn("R", e3.evaluated)
         e3.fail = 0
         s2 = e.flush_pending()
         self.assertEqual((s2.alerts_sent, s2.alerts_pending), (1, 0))
+
+    def test_rejected_alerts_are_counted_and_reported(self):
+        class RejectingE3(InMemoryE3):
+            def save_alerts(self, alerts):
+                return SaveResult(inserted=0, duplicates=0, rejected=len(alerts))
+        e3 = RejectingE3(); e3.add_events("R", [ev(1, weird_name="FIN_storm", src_ip="1.1.1.1")])
+        s = E2Engine(e3, blacklist=BL).run("R")
+        self.assertEqual((s.alerts_sent, s.alerts_rejected_at_e3), (0, 1))
+        self.assertGreaterEqual(s.errors, 1)
 
 
 class TestAlertStructure(unittest.TestCase):

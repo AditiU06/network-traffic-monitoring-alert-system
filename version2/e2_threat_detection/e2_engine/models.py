@@ -159,6 +159,7 @@ class DetectionSummary:
     alerts_suppressed: int = 0
     alerts_sent: int = 0
     alerts_duplicate_at_e3: int = 0
+    alerts_rejected_at_e3: int = 0
     alerts_pending: int = 0           # generated but not yet stored (E3 failure)
     errors: int = 0
     error_samples: List[str] = field(default_factory=list)

@@ -155,10 +155,11 @@ class E2Engine:
         alerts, summary = self.process_events(pages(), run_id)
         self.pending.extend(alerts)           # heap order = Critical first
         self._flush(summary)
-        try:
-            self.e3.mark_run_evaluated(run_id, summary.to_dict())
-        except Exception as exc:
-            self._note_errors(summary, [f"mark_run_evaluated failed: {exc!r}"])
+        if summary.alerts_pending == 0:
+            try:
+                self.e3.mark_run_evaluated(run_id, summary.to_dict())
+            except Exception as exc:
+                self._note_errors(summary, [f"mark_run_evaluated failed: {exc!r}"])
         return summary
 
     def flush_pending(self) -> DetectionSummary:
@@ -176,6 +177,9 @@ class E2Engine:
                     res = self.e3.save_alerts([alert.to_dict() for alert in batch])
                     summary.alerts_sent += res.inserted
                     summary.alerts_duplicate_at_e3 += res.duplicates
+                    summary.alerts_rejected_at_e3 += res.rejected
+                    if res.rejected > 0:
+                        self._note_errors(summary, [f"E3 rejected {res.rejected} alert(s) in batch"])
                     del self.pending[:len(batch)]
                     break
                 except Exception as exc:

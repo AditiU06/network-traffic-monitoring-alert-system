@@ -14,12 +14,15 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
-# Ensure E3 backend package root is on sys.path
-_backend_root = Path(__file__).resolve().parent.parent.parent / "e3_e4_backend"
-if _backend_root.exists() and str(_backend_root) not in sys.path:
-    sys.path.insert(0, str(_backend_root))
+# Ensure version2 root and E3 backend package root are on sys.path
+_workspace_root = Path(__file__).resolve().parent.parent.parent
+_backend_root = _workspace_root / "e3_e4_backend"
+for _p in (_workspace_root, _backend_root):
+    if _p.exists() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 from e2_engine.e3_interface import E3Interface, EventPage, SaveResult
+from integration.contracts import e3_to_e2_event
 
 
 class E3ServiceAdapter(E3Interface):
@@ -45,21 +48,22 @@ class E3ServiceAdapter(E3Interface):
 
     def fetch_events(self, run_id: str, cursor: Optional[Any] = None, limit: int = 5000) -> EventPage:
         # E3's get_events_for_detection returns unevaluated events ordered by timestamp, event_id
-        events = self.service.get_events_for_detection(run_id, limit=limit, cursor=cursor)
-        for ev in events:
+        raw_events = self.service.get_events_for_detection(run_id, limit=limit, cursor=cursor)
+        for ev in raw_events:
             eid = str(ev.get("event_id"))
             if eid and eid not in self._seen_event_ids:
                 self._seen_event_ids.add(eid)
                 self._evaluated_event_ids.append(eid)
 
         # If fetched fewer than limit, there are no more pages
-        if len(events) < limit:
+        if len(raw_events) < limit:
             next_cursor = None
         else:
-            last_ev = events[-1]
+            last_ev = raw_events[-1]
             next_cursor = (last_ev["event_timestamp"], str(last_ev["event_id"]))
 
-        return EventPage(events=events, next_cursor=next_cursor)
+        canonical_events = [e3_to_e2_event(ev) for ev in raw_events]
+        return EventPage(events=canonical_events, next_cursor=next_cursor)
 
     def save_alerts(self, alerts: List[Dict[str, Any]]) -> SaveResult:
         if not alerts:
@@ -68,9 +72,14 @@ class E3ServiceAdapter(E3Interface):
         formatted_alerts = []
         for a in alerts:
             rule_code = a.get("rule_id") or a.get("rule_code") or a.get("alert_type") or "UNKNOWN_RULE"
-            affected_ip = a.get("source_ip") or a.get("destination_ip") or a.get("affected_ip") or "0.0.0.0"
+            source_ip = a.get("source_ip")
+            destination_ip = a.get("destination_ip")
+            affected_ip = source_ip or destination_ip or a.get("affected_ip") or None
             detected_at = a.get("detected_at")
-            window_start = a.get("window_start") or detected_at
+            event_time = a.get("event_time")
+            window_start = a.get("window_start")
+            if window_start is None:
+                window_start = event_time if event_time is not None else detected_at
 
             formatted_alerts.append({
                 "alert_id": a["alert_id"],
@@ -78,6 +87,11 @@ class E3ServiceAdapter(E3Interface):
                 "severity": str(a.get("severity", "LOW")).upper(),
                 "rule_code": rule_code,
                 "affected_ip": affected_ip,
+                "source_ip": source_ip,
+                "destination_ip": destination_ip,
+                "source_port": a.get("source_port"),
+                "destination_port": a.get("destination_port"),
+                "priority": a.get("priority"),
                 "window_start": window_start,
                 "detected_at": detected_at,
                 "description": a.get("description", ""),
@@ -98,7 +112,8 @@ class E3ServiceAdapter(E3Interface):
                     flushed_successfully = True
                     inserted = sum(r.get("inserted", 0) for r in flush_results if isinstance(r, dict))
                     suppressed = sum(r.get("suppressed", 0) for r in flush_results if isinstance(r, dict))
-                    return SaveResult(inserted=inserted, duplicates=suppressed)
+                    rejected = sum(r.get("rejected", 0) for r in flush_results if isinstance(r, dict))
+                    return SaveResult(inserted=inserted, duplicates=suppressed, rejected=rejected)
 
             if not flushed_successfully:
                 # If still queued, raise an error so E2 retains pending alerts rather than dropping them!
@@ -106,7 +121,8 @@ class E3ServiceAdapter(E3Interface):
 
         inserted = res.get("inserted", 0)
         duplicates = res.get("suppressed", 0)
-        return SaveResult(inserted=inserted, duplicates=duplicates)
+        rejected = res.get("rejected", 0)
+        return SaveResult(inserted=inserted, duplicates=duplicates, rejected=rejected)
 
     def mark_run_evaluated(self, run_id: str, summary: Dict[str, Any]) -> None:
         if self._evaluated_event_ids:

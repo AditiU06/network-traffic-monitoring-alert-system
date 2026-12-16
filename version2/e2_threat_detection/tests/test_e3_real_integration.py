@@ -5,10 +5,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-# Ensure E3 backend package root is on sys.path
-backend_dir = Path(__file__).resolve().parent.parent.parent / "e3_e4_backend"
-if backend_dir.exists() and str(backend_dir) not in sys.path:
-    sys.path.insert(0, str(backend_dir))
+# Ensure E2 and E3 backend package roots are on sys.path
+e2_dir = Path(__file__).resolve().parent.parent
+backend_dir = e2_dir.parent / "e3_e4_backend"
+for p in (e2_dir, backend_dir):
+    if p.exists() and str(p) not in sys.path:
+        sys.path.insert(0, str(p))
 
 from e2_engine.config import E2Config
 from e2_engine.e3_adapter import E3ServiceAdapter
@@ -142,6 +144,68 @@ class TestE2E3RealServiceIntegration(unittest.TestCase):
         second_summary = second_engine.run(run_id)
         self.assertEqual(second_summary.total_events_received, 0)
         self.assertEqual(second_summary.events_evaluated, 0)
+
+    def test_ipv6_icmp_and_history_roundtrip_via_e3_adapter(self):
+        """Verifies IPv6 ICMP (ip_protocol=58) and history preservation via e3_to_e2_event in E3ServiceAdapter."""
+        from integration.contracts import e1_to_e3_event
+
+        run_id = "RUN_ICMPV6_E3"
+        self.e3_svc.save_processing_run({
+            "run_id": run_id,
+            "initiated_by": self.admin_id,
+            "file_name": "icmpv6.log",
+            "log_type": "conn",
+            "run_mode": "SEQUENTIAL",
+            "started_at": "2026-11-14T10:00:00Z",
+            "status": "COMPLETED",
+        })
+
+        raw_events = []
+        for i in range(10):
+            raw_events.append(e1_to_e3_event({
+                "record_ordinal": i,
+                "timestamp": 1731578500 + i,
+                "source_ip": "2001:db8::1",
+                "source_port": None,
+                "destination_ip": f"2001:db8::10{i}",
+                "destination_port": None,
+                "protocol": "icmp",
+                "icmp_type": 128,
+                "icmp_code": 0,
+                "conn_state": "OTH",
+                "custom_sensor": "edge-v6",
+            }, run_id))
+        raw_events.append(e1_to_e3_event({
+            "record_ordinal": 10,
+            "timestamp": 1731578520,
+            "source_ip": "192.168.1.90",
+            "source_port": 55000,
+            "destination_ip": "10.0.0.1",
+            "destination_port": 443,
+            "protocol": "tcp",
+            "conn_state": "SH",
+            "history": "SF",
+        }, run_id))
+        res = self.e3_svc.insert_events_batch(run_id, raw_events)
+        self.assertEqual(res["inserted"], 11)
+
+        adapter = E3ServiceAdapter(self.e3_svc)
+        page = adapter.fetch_events(run_id, limit=50)
+        self.assertEqual(len(page.events), 11)
+        first_v6 = page.events[0]
+        self.assertEqual(first_v6["ip_version"], 6)
+        self.assertEqual(first_v6["ip_protocol"], 58)
+        self.assertEqual(first_v6["icmp_type"], 128)
+        self.assertEqual(first_v6["icmp_code"], 0)
+        self.assertIsNone(first_v6["source_port"])
+        self.assertIsNone(first_v6["destination_port"])
+        self.assertEqual(first_v6["attributes"]["custom_sensor"], "edge-v6")
+
+        # Run E2: S02 (IPv6 ICMP sweep) fires, while SH+history="SF" must NOT trigger S04
+        adapter2 = E3ServiceAdapter(self.e3_svc)
+        summary = E2Engine(e3=adapter2).run(run_id)
+        self.assertIn("S02", summary.alerts_by_rule)
+        self.assertNotIn("S04", summary.alerts_by_rule)
 
 
 if __name__ == "__main__":

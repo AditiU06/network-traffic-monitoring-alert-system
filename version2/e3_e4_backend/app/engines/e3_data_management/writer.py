@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from app.database.db import transaction
 from .errors import AlertNotFound, InvalidInput, RunNotFound
-from .validation import to_utc_text, validate_event
+from .validation import _opt_int, _opt_ip, to_utc_text, validate_event
 
 CHUNK = 500  # SQLite allows ~999 "?" per query, so look things up in chunks
 
@@ -109,7 +109,7 @@ def save_performance_results(conn, run_id, metrics: list, comparison: dict | Non
 def insert_events_batch(conn, run_id, events: list) -> dict:
     """Validate, then insert the good events in ONE transaction.
     Returns {inserted, rejected, rejected_details, status}. Bad rows are listed, never silently dropped."""
-    rejected, rows, seen = [], [], set()
+    rejected, rows, seen, seen_ordinals = [], [], set(), set()
     with transaction(conn):
         if not _run_exists(conn, run_id):
             raise RunNotFound(run_id)
@@ -124,6 +124,11 @@ def insert_events_batch(conn, run_id, events: list) -> dict:
             if row[0] in seen:
                 rejected.append({"index": i, "event_id": row[0], "reason": "duplicate inside this batch"})
                 continue
+            if row[2] is not None:
+                if row[2] in seen_ordinals:
+                    rejected.append({"index": i, "event_id": row[0], "reason": "duplicate record_ordinal inside this batch"})
+                    continue
+                seen_ordinals.add(row[2])
             seen.add(row[0])
             rows.append(row)
         # skip events that are already stored (makes retries safe)
@@ -133,22 +138,33 @@ def insert_events_batch(conn, run_id, events: list) -> dict:
             part = ids[k:k + CHUNK]
             q = f"SELECT event_id FROM network_event WHERE event_id IN ({','.join('?' * len(part))})"
             existing.update(r[0] for r in conn.execute(q, part))
+        ordinals = [r[2] for r in rows if r[2] is not None]
+        existing_ordinals = set()
+        for k in range(0, len(ordinals), CHUNK):
+            part = ordinals[k:k + CHUNK]
+            q = f"SELECT record_ordinal FROM network_event WHERE run_id = ? AND record_ordinal IN ({','.join('?' * len(part))})"
+            existing_ordinals.update(r[0] for r in conn.execute(q, [run_id, *part]))
         fresh = []
         for r in rows:
             if r[0] in existing:
                 rejected.append({"index": None, "event_id": r[0], "reason": "already stored"})
+            elif r[2] is not None and r[2] in existing_ordinals:
+                rejected.append({"index": None, "event_id": r[0], "reason": "record_ordinal already stored for this run"})
             else:
                 fresh.append(r)
         # protocols we have not seen before are added to the lookup table
-        for name in {r[7] for r in fresh if r[7] and r[7] not in protocols}:
+        # In the validation tuple, protocol text is at index 8 (after record_ordinal shifted everything)
+        for name in {r[8] for r in fresh if r[8] and r[8] not in protocols}:
             protocols[name] = conn.execute("INSERT INTO protocol (protocol_name) VALUES (?)", (name,)).lastrowid
         conn.executemany(
-            """INSERT INTO network_event (event_id, run_id, event_timestamp, source_ip, source_port, destination_ip,
-                   destination_port, protocol_id, conn_state_code, service, duration, orig_bytes, resp_bytes,
-                   orig_pkts, resp_pkts, uid, history, total_bytes, total_packets, bytes_per_packet, orig_to_resp_ratio,
-                   log_source, weird_name, notice_type, percent_lost, acks)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            [r[:7] + (protocols.get(r[7]),) + r[8:] for r in fresh])
+            """INSERT INTO network_event (event_id, run_id, record_ordinal, event_timestamp,
+                   source_ip, source_port, destination_ip, destination_port,
+                   protocol_id, conn_state_code, service, duration, orig_bytes, resp_bytes,
+                   orig_pkts, resp_pkts, uid, history, total_bytes, total_packets, bytes_per_packet,
+                   orig_to_resp_ratio, log_source, weird_name, notice_type, percent_lost, acks,
+                   source_format, record_type, schema_version, attributes_json)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            [r[:8] + (protocols.get(r[8]),) + r[9:] for r in fresh])
     return {"inserted": len(fresh), "rejected": len(rejected), "rejected_details": rejected,
             "status": "OK" if not rejected else "PARTIAL"}
 
@@ -172,7 +188,10 @@ def insert_alerts_batch(conn, alerts: list) -> dict:
         sev = {r["severity_name"]: r["severity_id"] for r in conn.execute("SELECT * FROM severity_level")}
         for i, a in enumerate(alerts):
             try:
-                sid = sev[str(a.get("severity", "")).upper()]
+                sev_name = str(a.get("severity", "")).upper()
+                if sev_name not in sev:
+                    raise ValueError(f"unknown severity: {a.get('severity')!r}")
+                sid = sev[sev_name]
                 linked = list(dict.fromkeys(a.get("related_event_ids") or []))
                 if not linked:
                     raise ValueError("an alert needs at least one related event")
@@ -183,21 +202,33 @@ def insert_alerts_batch(conn, alerts: list) -> dict:
                 if found != set(linked):
                     raise ValueError("some related events are not stored")
                 ws, da = to_utc_text(a["window_start"]), to_utc_text(a["detected_at"])
-                dup = conn.execute("SELECT alert_id FROM alert WHERE run_id=? AND rule_code=? AND affected_ip=? AND window_start=?",
-                                   (a["run_id"], a["rule_code"], a["affected_ip"], ws)).fetchone()
+                source_ip = _opt_ip("source_ip", a.get("source_ip"))
+                destination_ip = _opt_ip("destination_ip", a.get("destination_ip"))
+                affected_ip = _opt_ip("affected_ip", a.get("affected_ip")) or source_ip or destination_ip
+                source_port = _opt_int("source_port", a.get("source_port"), 0, 65535)
+                destination_port = _opt_int("destination_port", a.get("destination_port"), 0, 65535)
+                priority = _opt_int("priority", a.get("priority"))
+                dup = conn.execute(
+                    "SELECT alert_id FROM alert WHERE run_id=? AND rule_code=? "
+                    "AND source_ip IS ? AND destination_ip IS ? AND affected_ip IS ? AND window_start=?",
+                    (a["run_id"], a["rule_code"], source_ip, destination_ip, affected_ip, ws),
+                ).fetchone()
                 if dup:
                     conn.execute("UPDATE alert SET suppression_count = suppression_count + 1 WHERE alert_id=?", (dup[0],))
                     suppressed += 1
                     continue
                 conn.execute(
-                    """INSERT INTO alert (alert_id, run_id, severity_id, rule_code, affected_ip, window_start,
-                           detected_at, alert_description, suppression_count) VALUES (?,?,?,?,?,?,?,?,?)""",
-                    (a["alert_id"], a["run_id"], sid, a["rule_code"], a["affected_ip"], ws, da,
-                     a.get("description"), a.get("suppression_count", 0)))
+                    """INSERT INTO alert (alert_id, run_id, severity_id, rule_code, affected_ip,
+                           source_ip, destination_ip, source_port, destination_port, priority,
+                           window_start, detected_at, alert_description, suppression_count)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (a["alert_id"], a["run_id"], sid, a["rule_code"], affected_ip,
+                     source_ip, destination_ip, source_port, destination_port, priority,
+                     ws, da, a.get("description"), a.get("suppression_count", 0)))
                 conn.executemany("INSERT INTO alert_event_link (alert_id,event_id) VALUES (?,?)", [(a["alert_id"], x) for x in linked])
                 inserted += 1
             except (KeyError, ValueError, sqlite3.IntegrityError) as ex:
-                reason = "unknown severity" if isinstance(ex, KeyError) and ex.args and ex.args[0] not in a else str(ex)
+                reason = f"missing required field: {ex.args[0]}" if isinstance(ex, KeyError) and ex.args else str(ex)
                 rejected.append({"index": i, "alert_id": a.get("alert_id"), "reason": reason})
     return {"inserted": inserted, "suppressed": suppressed, "rejected": len(rejected),
             "rejected_details": rejected, "status": "OK" if not rejected else "PARTIAL"}

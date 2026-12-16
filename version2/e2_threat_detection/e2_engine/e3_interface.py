@@ -20,6 +20,7 @@ class EventPage:
 class SaveResult:
     inserted: int
     duplicates: int = 0                    # alert_ids E3 already had (ignored, not an error)
+    rejected: int = 0                      # alerts rejected by E3 validation/constraints
 
 
 class E3Interface(ABC):

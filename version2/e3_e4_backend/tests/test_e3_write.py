@@ -84,3 +84,14 @@ def test_alert_status_update(svc):
     assert a["alert_status"] == "RESOLVED" and a["updated_by"] == svc.user_id and a["status_updated_at"]
     with pytest.raises(InvalidInput):
         svc.update_alert_status("a1", "DONE")
+
+
+def test_alert_missing_required_field_reports_field_name(svc):
+    make_run(svc)
+    svc.insert_events_batch("r1", [ev(1)])
+    missing_ws = dict(alert_id="a_bad", run_id="r1", severity="HIGH", rule_code="R",
+                      affected_ip="10.0.0.1", detected_at="2026-11-14T10:00:30Z", related_event_ids=["e1"])
+    res = svc.save_alerts([missing_ws])
+    assert res["rejected"] == 1
+    assert "window_start" in res["rejected_details"][0]["reason"]
+    assert "unknown severity" not in res["rejected_details"][0]["reason"]

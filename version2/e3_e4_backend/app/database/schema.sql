@@ -1,4 +1,4 @@
--- Engine 3 schema: 12 tables in 3NF. Dates are stored as ISO-8601 text (SQLite has no date type).
+-- Engine 3 schema: 13 tables in 3NF (12 entities + alert_event_link). Dates are stored as ISO-8601 text (SQLite has no date type).
 
 -- ---------- Who can log in ----------
 CREATE TABLE role (
@@ -74,10 +74,11 @@ CREATE TABLE parse_error (
 CREATE TABLE network_event (
     event_id           TEXT PRIMARY KEY,
     run_id             TEXT NOT NULL REFERENCES processing_run(run_id) ON DELETE CASCADE,
+    record_ordinal     INTEGER,                          -- 0-based record index within a run (NULL for legacy rows)
     event_timestamp    TEXT NOT NULL,
-    source_ip          TEXT NOT NULL,
+    source_ip          TEXT,                             -- nullable: some log types have no IP
     source_port        INTEGER CHECK (source_port BETWEEN 0 AND 65535),
-    destination_ip     TEXT NOT NULL,
+    destination_ip     TEXT,                             -- nullable: some log types have no IP
     destination_port   INTEGER CHECK (destination_port BETWEEN 0 AND 65535),
     protocol_id        INTEGER REFERENCES protocol(protocol_id) ON DELETE RESTRICT,
     conn_state_code    TEXT REFERENCES connection_state(conn_state_code) ON DELETE RESTRICT,
@@ -98,6 +99,10 @@ CREATE TABLE network_event (
     notice_type        TEXT,
     percent_lost       REAL,
     acks               INTEGER,
+    source_format      TEXT DEFAULT 'zeek',              -- originating log format
+    record_type        TEXT,                             -- source record type (conn, weird, notice …)
+    schema_version     TEXT DEFAULT '2.0.0',             -- contract schema version
+    attributes_json    TEXT,                             -- JSON blob for source-specific fields
     is_evaluated       INTEGER NOT NULL DEFAULT 0 CHECK (is_evaluated IN (0, 1))
 );
 
@@ -126,15 +131,19 @@ CREATE TABLE alert (
     run_id            TEXT NOT NULL REFERENCES processing_run(run_id) ON DELETE CASCADE,
     severity_id       INTEGER NOT NULL REFERENCES severity_level(severity_id) ON DELETE RESTRICT,
     updated_by        INTEGER REFERENCES user_account(user_id) ON DELETE SET NULL,
-    rule_code         TEXT NOT NULL,                 -- e.g. PORT_SCAN; the rule itself lives in E2's code
-    affected_ip       TEXT NOT NULL,
+    rule_code         TEXT NOT NULL,                 -- e.g. R01, R02, S06; rule definitions live in E2
+    affected_ip       TEXT,                          -- nullable when neither event IP is available
+    source_ip         TEXT,                          -- nullable source IP preserved from E2
+    destination_ip    TEXT,                          -- nullable destination IP preserved from E2
+    source_port       INTEGER CHECK (source_port BETWEEN 0 AND 65535),
+    destination_port  INTEGER CHECK (destination_port BETWEEN 0 AND 65535),
+    priority          INTEGER,                       -- E2 numeric priority (NULL for legacy rows)
     window_start      TEXT NOT NULL,
     detected_at       TEXT NOT NULL,
     alert_status      TEXT NOT NULL DEFAULT 'OPEN' CHECK (alert_status IN ('OPEN','ACKNOWLEDGED','RESOLVED')),
     status_updated_at TEXT,
     suppression_count INTEGER NOT NULL DEFAULT 0 CHECK (suppression_count >= 0),
-    alert_description TEXT,
-    UNIQUE (run_id, rule_code, affected_ip, window_start)   -- no duplicate alerts on retry
+    alert_description TEXT
 );
 
 CREATE TABLE alert_event_link (
@@ -146,8 +155,17 @@ CREATE TABLE alert_event_link (
 -- ---------- Indexes for fast search (target < 50 ms) ----------
 CREATE INDEX idx_event_timestamp_src_ip ON network_event (event_timestamp, source_ip);
 CREATE INDEX idx_event_run              ON network_event (run_id);
+CREATE UNIQUE INDEX idx_event_run_ordinal ON network_event (run_id, record_ordinal) WHERE record_ordinal IS NOT NULL;
 CREATE INDEX idx_alert_severity_status  ON alert (severity_id, alert_status);
 CREATE INDEX idx_alert_run              ON alert (run_id);
+CREATE UNIQUE INDEX idx_alert_dedup     ON alert (
+    run_id,
+    rule_code,
+    COALESCE(source_ip, ''),
+    COALESCE(destination_ip, ''),
+    COALESCE(affected_ip, ''),
+    window_start
+);
 
 -- ---------- Starting data ----------
 INSERT INTO role (role_name, description) VALUES

@@ -1,4 +1,5 @@
 """Everything that only READS. Every value goes in as a ? parameter, never glued into the SQL text."""
+import json
 import sqlite3
 import time
 
@@ -7,6 +8,21 @@ from .validation import to_utc_text
 
 MAX_PAGE_SIZE = 200
 STATUSES = ("OPEN", "ACKNOWLEDGED", "RESOLVED")
+
+
+def _hydrate(row) -> dict:
+    """Convert a sqlite3.Row from network_event into a dict with decoded attributes."""
+    d = dict(row)
+    raw_attrs = d.get("attributes_json")
+    if isinstance(raw_attrs, str) and raw_attrs:
+        try:
+            parsed = json.loads(raw_attrs)
+            d["attributes"] = parsed if isinstance(parsed, dict) else {}
+        except (ValueError, TypeError):
+            d["attributes"] = {}
+    else:
+        d["attributes"] = {}
+    return d
 
 
 def run_query(conn, sql, params=(), timeout_ms=3000):
@@ -66,7 +82,7 @@ def search_events(conn, *, ip=None, source_ip=None, destination_ip=None, protoco
     rows = run_query(conn, "SELECT e.*, pr.protocol_name" + base +
                      " ORDER BY e.event_timestamp DESC, e.event_id LIMIT ? OFFSET ?",
                      p + [size, (page - 1) * size], timeout_ms)
-    return {"total": total, "page": page, "size": size, "items": [dict(r) for r in rows]}
+    return {"total": total, "page": page, "size": size, "items": [_hydrate(r) for r in rows]}
 
 
 def search_alerts(conn, *, severity=None, status=None, ip=None, run_id=None, rule_code=None,
@@ -80,7 +96,8 @@ def search_alerts(conn, *, severity=None, status=None, ip=None, run_id=None, rul
             raise InvalidFilterError("status must be OPEN, ACKNOWLEDGED or RESOLVED")
         where.append("a.alert_status = ?"); p.append(status.upper())
     if ip:
-        where.append("a.affected_ip = ?"); p.append(ip)
+        where.append("(a.affected_ip = ? OR a.source_ip = ? OR a.destination_ip = ?)")
+        p += [ip, ip, ip]
     if run_id:
         where.append("a.run_id = ?"); p.append(run_id)
     if rule_code:
@@ -102,7 +119,7 @@ def get_alert(conn, alert_id) -> dict:
     if not rows:
         raise AlertNotFound(alert_id)
     alert = dict(rows[0])
-    alert["events"] = [dict(r) for r in run_query(
+    alert["events"] = [_hydrate(r) for r in run_query(
         conn, "SELECT e.* FROM alert_event_link l JOIN network_event e ON e.event_id = l.event_id "
               "WHERE l.alert_id = ? ORDER BY e.event_timestamp", (alert_id,))]
     return alert
@@ -146,7 +163,7 @@ def get_events_for_detection(conn, run_id, limit=1000, offset=0, cursor=None) ->
             sql += " OFFSET ?"
             params.append(offset)
 
-    return [dict(r) for r in run_query(conn, sql, params)]
+    return [_hydrate(r) for r in run_query(conn, sql, params)]
 
 
 def get_run(conn, run_id) -> dict:
