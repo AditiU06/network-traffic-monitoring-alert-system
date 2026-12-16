@@ -69,7 +69,7 @@ function renderLogin(message) {
 function logoutLocal() { token = null; user = null; sessionStorage.removeItem("token"); renderLogin("Your session ended. Please sign in again."); }
 
 // ---------- shell ----------
-const TABS = [["overview", "Overview"], ["alerts", "Alerts"], ["logs", "Log search"], ["bench", "Benchmarks"], ["runs", "Runs"]];
+const TABS = [["overview", "Overview"], ["alerts", "Alerts"], ["logs", "Log search"], ["bench", "Performance Evaluation"], ["runs", "Runs"]];
 function renderShell() {
   const main = el("main");
   const nav = el("nav", {}, TABS.map(([id, label]) => el("button", { class: id === tab ? "on" : "", onclick: () => { tab = id; renderShell(); } }, label)));
@@ -194,20 +194,21 @@ function timeChart(items) {
 }
 async function viewBench(main) {
   const r = await api("/benchmarks?size=8");
-  if (!r.items.length) { main.replaceChildren(el("div", { class: "panel empty" }, "No benchmark data yet. Start a run first.")); return; }
+  if (!r.items.length) { main.replaceChildren(el("div", { class: "panel empty" }, "No performance evaluation data yet. Start a run first.")); return; }
   main.replaceChildren(
     el("div", { class: "panel" }, el("h2", {}, "Execution time: sequential vs multithreaded (newest runs, speedup S = T_seq / T_mt)"), timeChart([...r.items].reverse()),
       el("div", { class: "legend" }, el("span", {}, el("i", { class: "sw-seq" }), "Sequential"), el("span", {}, el("i", { class: "sw-mt" }), "Multithreaded"))),
     el("div", { class: "panel" }, el("h2", {}, "Details"), table([["Run", (x) => x.fileName + " · " + fmtTime(x.startedAt)], ["Mode", (x) => x.metrics.map((m) => m.executionMode + " ×" + m.workerCount).join(", ")],
       ["Time (s)", (x) => x.metrics.map((m) => num(m.executionTimeSec, 2)).join(" / ")], ["Throughput (rec/s)", (x) => x.metrics.map((m) => num(m.throughputRecSec)).join(" / ")],
-      ["CPU %", (x) => x.metrics.map((m) => num(m.cpuUsagePct, 1)).join(" / ")], ["Peak RAM (MB)", (x) => x.metrics.map((m) => num(m.peakMemoryMb, 1)).join(" / ")],
+      ["Process CPU %", (x) => x.metrics.map((m) => num(m.cpuUsagePct, 1)).join(" / ")], ["Peak Process RSS (MB)", (x) => x.metrics.map((m) => num(m.peakMemoryMb, 1)).join(" / ")],
       ["Speedup", (x) => (x.speedupRatio ? num(x.speedupRatio, 2) + "x" : "-")], ["Outputs match", (x) => x.equivalenceStatus || "-"]], r.items)));
 }
 
 // ---------- runs ----------
 async function viewRuns(main) {
   const msg = el("div"), list = el("div");
-  const mode = el("select", {}, ["MULTITHREADED", "SEQUENTIAL", "BENCHMARK"].map((v) => el("option", { value: v }, v)));
+  const modeLabels = { MULTITHREADED: "MULTITHREADED", SEQUENTIAL: "SEQUENTIAL", BENCHMARK: "Performance Evaluation" };
+  const mode = el("select", {}, ["MULTITHREADED", "SEQUENTIAL", "BENCHMARK"].map((v) => el("option", { value: v }, modeLabels[v])));
   const threads = el("input", { type: "number", min: 1, max: 16, value: 4, required: "" });
   const fileUpload = el("input", { type: "file", accept: ".log,.txt,.jsonl" });
   const fileSelect = el("select", {}, el("option", { value: "" }, "-- Or choose existing file on server --"));

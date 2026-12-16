@@ -6,11 +6,11 @@ import unittest
 from pathlib import Path
 
 # Ensure paths
-_workspace_root = Path(__file__).resolve().parent.parent.parent
-_e1_root = _workspace_root / "E1_Concurrent_Log_Processing"
-_backend_root = _workspace_root / "E3_E4_Backend" / "backend"
-_e2_root = _workspace_root / "E2_Threat_Detection"
-_contracts_root = _workspace_root / "Integration" / "Contracts"
+_workspace_root = Path(__file__).resolve().parents[3]
+_e1_root = _workspace_root / "e1_log_processing"
+_backend_root = _workspace_root / "e3_e4_backend"
+_e2_root = _workspace_root / "e2_threat_detection"
+_contracts_root = _workspace_root / "integration" / "contracts"
 
 import sys
 for p in (_workspace_root, _e1_root, _backend_root, _e2_root, _contracts_root):
@@ -18,7 +18,7 @@ for p in (_workspace_root, _e1_root, _backend_root, _e2_root, _contracts_root):
         sys.path.insert(0, str(p))
 
 from app.engines.e3_data_management.service import DataManagementService
-from Integration.Orchestration.coordinator import PipelineCoordinator
+from integration.orchestration.coordinator import PipelineCoordinator
 
 
 class TestPipelineCoordinator(unittest.TestCase):
@@ -155,6 +155,63 @@ class TestPipelineCoordinator(unittest.TestCase):
         # No duplicate alerts stored
         alerts_count_2 = self.svc.search_alerts(run_id=run_id)["total"]
         self.assertEqual(alerts_count_1, alerts_count_2)
+
+    def test_pipeline_ipv6_icmp_history_isolation_and_parse_errors(self):
+        """Verifies IPv6 ICMP sweep (ip_protocol=58), history/tcp_flags isolation, and parse_error persistence."""
+        multi_log = Path(self.temp_dir) / "conn_v6_icmp.log"
+        lines = [
+            "#separator \\x09",
+            "#path\tconn",
+            "#fields\tts\tuid\tid.orig_h\tid.orig_p\tid.resp_h\tid.resp_p\tproto\tservice\tduration\torig_bytes\tresp_bytes\tconn_state\thistory\torig_pkts\tresp_pkts",
+        ]
+        t0 = int(time.time()) - 500
+        for i in range(10):
+            lines.append(f"{t0 + i}\tCI{i}\t2001:db8::10\t128\t2001:db8::20{i}\t0\ticmp\t-\t0.001\t64\t64\tOTH\t-\t1\t1")
+        # SH connection with history='SF' must NOT trigger S04
+        lines.append(f"{t0 + 20}\tCSH1\t192.168.1.99\t55123\t10.0.0.1\t443\ttcp\tssl\t0.02\t100\t0\tSH\tSF\t2\t0")
+        # Malformed row must be recorded in parse_error without aborting run
+        lines.append("bad_ts\tCBAD\t192.168.1.99\t55124\t10.0.0.1\t80\ttcp\t-\t0.01\t10\t0\tSF\tShAD\t1\t1")
+        multi_log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        run_id = "RUN_MULTI_ICMPV6"
+        self.svc.save_processing_run({
+            "run_id": run_id,
+            "initiated_by": self.admin_id,
+            "file_name": multi_log.name,
+            "log_type": "conn",
+            "run_mode": "MULTITHREADED",
+            "started_at": self.now_iso,
+            "status": "RUNNING",
+        })
+
+        coordinator = PipelineCoordinator(self.svc)
+        result = coordinator.execute_pipeline(run_id, multi_log, mode="MULTITHREADED", threads=1)
+        self.assertEqual(result["status"], "COMPLETED")
+        self.assertEqual(result["valid_count"], 11)
+        self.assertEqual(result["malformed_count"], 1)
+
+        alerts = self.svc.search_alerts(run_id=run_id)["items"]
+        rule_codes = [a["rule_code"] for a in alerts]
+        self.assertIn("S02", rule_codes)
+        self.assertNotIn("S04", rule_codes)
+
+        # Verify IPv6 ICMP events preserved null ports and ip_protocol=58 in attributes
+        events = self.svc.search_events(run_id=run_id, protocol="icmp", size=20)["items"]
+        self.assertEqual(len(events), 10)
+        for ev in events:
+            self.assertIsNone(ev["source_port"])
+            self.assertIsNone(ev["destination_port"])
+            self.assertEqual(ev["attributes"]["ip_version"], 6)
+            self.assertEqual(ev["attributes"]["ip_protocol"], 58)
+            self.assertEqual(ev["attributes"]["icmp_type"], 128)
+            self.assertEqual(ev["attributes"]["icmp_code"], 0)
+
+        # Verify parse_error persisted for malformed line
+        err_rows = self.svc._conn().execute(
+            "SELECT line_number, error_type FROM parse_error WHERE run_id = ?", (run_id,)
+        ).fetchall()
+        self.assertEqual(len(err_rows), 1)
+        self.assertEqual(err_rows[0]["error_type"], "INVALID_TIMESTAMP")
 
 
 if __name__ == "__main__":

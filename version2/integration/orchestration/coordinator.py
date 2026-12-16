@@ -15,21 +15,21 @@ from typing import Any, Dict, List, Optional
 
 # Ensure workspace packages are on sys.path
 _workspace_root = Path(__file__).resolve().parent.parent.parent
-_e1_root = _workspace_root / "E1_Concurrent_Log_Processing"
-_backend_root = _workspace_root / "E3_E4_Backend" / "backend"
-_e2_root = _workspace_root / "E2_Threat_Detection"
-_contracts_root = _workspace_root / "Integration" / "Contracts"
+_e1_root = _workspace_root / "e1_log_processing"
+_backend_root = _workspace_root / "e3_e4_backend"
+_e2_root = _workspace_root / "e2_threat_detection"
+_contracts_root = _workspace_root / "integration" / "contracts"
 
 for p in (_workspace_root, _e1_root, _backend_root, _e2_root, _contracts_root):
     if p.exists() and str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
-from contracts import e1_to_e3_event
-from E1_Concurrent_Log_Processing.e1_processor import E1ParallelProcessor
+from integration.contracts import e1_to_e3_event
+from integration.contracts.ports import PipelineRunner
+from e1_log_processing.processor import E1LogProcessor
 from e2_engine.config import E2Config
 from e2_engine.e3_adapter import E3ServiceAdapter
 from e2_engine.engine import E2Engine
-from app.engines.e4_api_dashboard.processor import Processor
 
 log = logging.getLogger("integration.orchestration")
 
@@ -53,7 +53,7 @@ def _safe_completed_at(started_at: Any) -> str:
     return now_dt.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
-class PipelineCoordinator(Processor):
+class PipelineCoordinator(PipelineRunner):
     """Coordinates end-to-end execution across E1, E2, E3, and E4 without silent fallbacks."""
 
     def __init__(
@@ -63,7 +63,7 @@ class PipelineCoordinator(Processor):
         e2_config: Optional[E2Config] = None,
     ):
         self.service = service
-        self.e1_processor = E1ParallelProcessor()
+        self.e1_processor = E1LogProcessor()
         self.timeout_sec = timeout_sec
         # We allow detection to run during the active pipeline without premature COMPLETED status
         self.e2_config = e2_config or E2Config(require_completed_run=False)
@@ -113,8 +113,9 @@ class PipelineCoordinator(Processor):
 
         try:
             # ---------------- Stage 1: Invoke E1 Multi-Worker Log Processing Engine ----------------
+            e1_workers = 1 if mode.strip().upper() == "SEQUENTIAL" else threads
             events, perf_rows, comparison, detected_log_type, parse_errors = self.e1_processor.process(
-                Path(log_path), mode=mode, workers=threads
+                Path(log_path), mode=mode, workers=e1_workers
             )
             run_args["log_type"] = detected_log_type
             parsed_count = len(events)
@@ -130,10 +131,7 @@ class PipelineCoordinator(Processor):
                     }
                     for e in parse_errors
                 ]
-                try:
-                    self.service.save_parse_errors(run_id, formatted_errors)
-                except Exception as p_ex:
-                    log.warning("Could not persist parse errors for run %s: %s", run_id, p_ex)
+                self.service.save_parse_errors(run_id, formatted_errors)
 
             # ---------------- Stage 2: Persist Processed Events into E3 ----------------
             if events:
@@ -154,10 +152,7 @@ class PipelineCoordinator(Processor):
                             }
                             for r in res.get("rejected_details", [])
                         ]
-                        try:
-                            self.service.save_parse_errors(run_id, val_errs)
-                        except Exception:
-                            pass
+                        self.service.save_parse_errors(run_id, val_errs)
 
                 # Flush and confirm all buffered event batches are committed
                 if hasattr(self.service, "retry_buffer") and self.service.retry_buffer:
@@ -167,10 +162,9 @@ class PipelineCoordinator(Processor):
 
             # ---------------- Stage 3: Persist Benchmark / Performance Metrics ----------------
             if perf_rows:
-                try:
-                    self.service.save_performance_results(run_id, perf_rows, comparison)
-                except Exception as ex:
-                    log.warning("Could not persist performance metrics for run %s: %s", run_id, ex)
+                self.service.save_performance_results(run_id, perf_rows, comparison)
+                if isinstance(comparison, dict) and comparison.get("equivalence_status") == "FAIL":
+                    raise RuntimeError("Benchmark sequential vs multithreaded equivalence check failed")
 
             # ---------------- Stage 4: Invoke E2 Threat Detection Engine ----------------
             adapter = E3ServiceAdapter(self.service)
@@ -184,6 +178,9 @@ class PipelineCoordinator(Processor):
                 self.service.flush_retry_buffer()
                 if len(self.service.retry_buffer) > 0:
                     raise RuntimeError(f"Failed to flush {len(self.service.retry_buffer)} alert batches from retry buffer")
+
+            if getattr(summary, "alerts_pending", 0) > 0:
+                raise RuntimeError(f"E2 finished with {summary.alerts_pending} unsaved alerts still pending")
 
             # ---------------- Stage 5: Finalize Run Status to COMPLETED ----------------
             elapsed = max(time.perf_counter() - t0, 1e-9)

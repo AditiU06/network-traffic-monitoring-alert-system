@@ -1,9 +1,13 @@
 """Checks what comes IN to the API (Pydantic). Anything wrong becomes a 400 with a plain message."""
-from typing import Literal
+from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from typing import Any, Literal, Type, TypeVar
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from .errors import ApiError
+
+ModelT = TypeVar("ModelT", bound=BaseModel)
 
 
 class RunRequest(BaseModel):
@@ -11,6 +15,13 @@ class RunRequest(BaseModel):
     mode: Literal["SEQUENTIAL", "MULTITHREADED", "BENCHMARK"]
     threads: int = Field(ge=1, le=16)
     log_file: str = Field(alias="logFile", min_length=1, max_length=200)
+
+    @field_validator("threads", mode="before")
+    @classmethod
+    def _reject_bool_threads(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("Thread count must be an integer, not a boolean")
+        return value
 
 
 class LoginRequest(BaseModel):
@@ -24,7 +35,8 @@ class StatusRequest(BaseModel):
     status: Literal["OPEN", "ACKNOWLEDGED", "RESOLVED"]
 
 
-def parse(model, data):
+def parse(model: Type[ModelT], data: Any) -> ModelT:
+    """Validate incoming JSON payload against ``model`` or raise ``ApiError(400)``."""
     if not isinstance(data, dict):
         raise ApiError(400, "BAD_REQUEST", "Send a JSON object.")
     if isinstance(data.get("mode"), str):

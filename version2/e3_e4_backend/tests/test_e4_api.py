@@ -81,14 +81,33 @@ def test_roles_are_enforced(client, svc):
 def test_start_run_validation(client):
     _, h = login(client)
     post = lambda **b: client.post("/api/v1/runs", json=b, headers=h)
-    for threads in (0, 17, "x", 2.5):
+    for threads in (0, 17, True, False, "x", 2.5):
         r = post(mode="sequential", threads=threads, logFile="t.log")
         assert r.status_code == 400 and r.get_json()["error"]["code"] == "INVALID_THREADS"
+    for valid_threads in (1, 16):
+        r_ok = post(mode="multithreaded", threads=valid_threads, logFile="t.log")
+        assert r_ok.status_code == 202 and r_ok.get_json()["status"] == "RUNNING"
     assert post(mode="turbo", threads=2, logFile="t.log").status_code == 400
     assert post(mode="sequential", threads=2, logFile="missing.log").status_code == 404
     assert post(mode="sequential", threads=2, logFile="../../etc/passwd").status_code == 400
     assert post(mode="sequential", threads=2, logFile="/etc/passwd").status_code == 400
     assert post(mode="sequential", threads=2, logFile="t.log", extra=1).status_code == 400
+
+
+def test_start_run_benchmark_end_to_end(client):
+    _, h = login(client)
+    r = client.post("/api/v1/runs", json={"mode": "benchmark", "threads": 1, "logFile": "t.log"}, headers=h)
+    assert r.status_code == 202 and r.get_json()["status"] == "RUNNING"
+    run_id = r.get_json()["runId"]
+    d = {}
+    for _ in range(50):
+        d = client.get(f"/api/v1/runs/{run_id}", headers=h).get_json()
+        if d["status"] != "RUNNING":
+            break
+        time.sleep(0.1)
+    assert d["status"] == "COMPLETED"
+    assert len(d["metrics"]) == 2
+    assert d["comparison"]["equivalenceStatus"] == "PASS"
 
 
 def test_start_run_end_to_end(client):
@@ -181,3 +200,30 @@ def test_list_and_upload_log_files(client):
     r = client.post("/api/v1/logs/upload", data=data_run, content_type="multipart/form-data", headers=h)
     assert r.status_code == 202 and r.get_json()["status"] == "RUNNING"
     assert "runId" in r.get_json()
+
+    # Invalid mode and invalid threads on /logs/upload must return 400 (never silently default)
+    bad_mode = {
+        "file": (io.BytesIO(b"#fields\tts\tid.orig_h\n2.0\t2.2.2.2\n"), "bad_mode.log"),
+        "mode": "turbo",
+        "threads": "2",
+    }
+    r_mode = client.post("/api/v1/logs/upload", data=bad_mode, content_type="multipart/form-data", headers=h)
+    assert r_mode.status_code == 400 and r_mode.get_json()["error"]["code"] == "BAD_REQUEST"
+
+    for bad_t in ("0", "17", "abc"):
+        bad_threads = {
+            "file": (io.BytesIO(b"#fields\tts\tid.orig_h\n2.0\t2.2.2.2\n"), "bad_threads.log"),
+            "mode": "multithreaded",
+            "threads": bad_t,
+        }
+        r_th = client.post("/api/v1/logs/upload", data=bad_threads, content_type="multipart/form-data", headers=h)
+        assert r_th.status_code == 400 and r_th.get_json()["error"]["code"] == "INVALID_THREADS"
+
+    for valid_t in ("1", "16"):
+        ok_threads = {
+            "file": (io.BytesIO(b"#fields\tts\tid.orig_h\n2.0\t2.2.2.2\n"), f"ok_{valid_t}.log"),
+            "mode": "multithreaded",
+            "threads": valid_t,
+        }
+        r_ok = client.post("/api/v1/logs/upload", data=ok_threads, content_type="multipart/form-data", headers=h)
+        assert r_ok.status_code == 202 and r_ok.get_json()["threads"] == int(valid_t)

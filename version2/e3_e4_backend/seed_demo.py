@@ -1,11 +1,19 @@
 """Fills a database with demo users, a sample Zeek log and a finished run so the dashboard has something to show.
 Usage:  python seed_demo.py [database file]      (DEMO ONLY: the passwords below are public)"""
-import random, sys, time
+import random
+import sys
+import time
 from pathlib import Path
+
+_backend_root = Path(__file__).resolve().parent
+_workspace_root = _backend_root.parent
+if str(_backend_root) not in sys.path:
+    sys.path.insert(0, str(_backend_root))
+
 from app.engines.e3_data_management import DataManagementService
 from app.engines.e4_api_dashboard.security import hash_password
 
-db = sys.argv[1] if len(sys.argv) > 1 else "network_monitor.db"
+db = sys.argv[1] if len(sys.argv) > 1 else str(_workspace_root / "network_monitor.db")
 svc = DataManagementService(db)
 PASSWORD = "Demo@12345"
 users = {}
@@ -16,7 +24,8 @@ admin = svc.get_user_by_username("admin")["user_id"]
 
 # a small Zeek-style conn.log (tab separated), with two broken rows on purpose
 random.seed(7)
-Path("logs").mkdir(exist_ok=True)
+logs_dir = _workspace_root / "logs"
+logs_dir.mkdir(exist_ok=True)
 cols = ["ts", "uid", "id.orig_h", "id.orig_p", "id.resp_h", "id.resp_p", "proto", "service", "duration",
         "orig_bytes", "resp_bytes", "conn_state", "orig_pkts", "resp_pkts"]
 lines = ["#separator \\x09", "#fields\t" + "\t".join(cols)]
@@ -30,7 +39,7 @@ for i in range(300):
                  "-" if scan else random.randint(100, 90000), "REJ" if scan else "SF", random.randint(1, 20), random.randint(0, 20)])))
 lines.insert(50, "garbage row with too few fields")
 lines.insert(120, "x\ty")
-Path("logs/sample_conn.log").write_text("\n".join(lines) + "\n")
+(logs_dir / "sample_conn.log").write_text("\n".join(lines) + "\n")
 
 # a finished demo run with alerts and benchmark numbers
 if not svc.list_runs()["total"]:

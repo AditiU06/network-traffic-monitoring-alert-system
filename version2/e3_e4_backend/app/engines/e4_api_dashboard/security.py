@@ -1,12 +1,15 @@
 """Passwords, login tokens and who-may-do-what."""
+from __future__ import annotations
+
 import hashlib
 import hmac
 import os
 import secrets
 import time
+from typing import Dict, List, Set
 
 # What each role may do. "view" = read logs, alerts, runs and benchmarks.
-PERMISSIONS = {
+PERMISSIONS: Dict[str, Set[str]] = {
     "System Admin":     {"view", "start_run", "update_alert"},
     "Security Analyst": {"view", "update_alert"},
     "NetOps Admin":     {"view"},
@@ -39,18 +42,20 @@ def token_hash(token: str) -> str:
 
 class LoginLimiter:
     """After 5 wrong passwords for one username, wait 5 minutes before trying again."""
-    MAX_FAILS, WINDOW = 5, 300
 
-    def __init__(self):
-        self._fails = {}
+    MAX_FAILS = 5
+    WINDOW = 300
 
-    def blocked(self, username) -> bool:
+    def __init__(self) -> None:
+        self._fails: Dict[str, List[float]] = {}
+
+    def blocked(self, username: str) -> bool:
         times = [t for t in self._fails.get(username, []) if time.time() - t < self.WINDOW]
         self._fails[username] = times
         return len(times) >= self.MAX_FAILS
 
-    def fail(self, username):
+    def fail(self, username: str) -> None:
         self._fails.setdefault(username, []).append(time.time())
 
-    def clear(self, username):
+    def clear(self, username: str) -> None:
         self._fails.pop(username, None)

@@ -48,34 +48,60 @@ def page_args():
 
 
 def _detect_log_type(file_path: Path) -> str:
-    """Detects Zeek log type from #path header, fields, or filename."""
+    """Detects Zeek log type from #separator/#path/#fields headers or filename."""
+    sep = "\t"
     try:
         with open(file_path, "r", encoding="utf-8", errors="replace") as f:
             for _ in range(25):
                 line = f.readline()
                 if not line:
                     break
-                line = line.strip()
-                if line.startswith("#path"):
-                    parts = line.split("\t")
+                line = line.rstrip("\r\n")
+                if not line:
+                    continue
+                if line.startswith("#separator"):
+                    parts = line.split(None, 1)
                     if len(parts) > 1:
+                        raw_sep = parts[1].strip()
+                        if raw_sep.startswith("\\x"):
+                            try:
+                                sep = chr(int(raw_sep[2:], 16))
+                            except ValueError:
+                                sep = "\t"
+                        elif raw_sep == "\\t":
+                            sep = "\t"
+                        else:
+                            sep = raw_sep
+                elif line.startswith("#path"):
+                    parts = line.split(sep)
+                    if len(parts) > 1 and parts[1].strip():
                         return parts[1].strip()
                 elif line.startswith("#fields"):
-                    fields = line.split("\t")[1:]
-                    if "name" in fields and "addl" in fields:
+                    fields = line.split(sep)[1:]
+                    if "name" in fields and ("addl" in fields or "notice" in fields):
                         return "weird"
+                    elif "note" in fields and "msg" in fields:
+                        return "notice"
                     elif "tunnel_type" in fields:
                         return "tunnel"
                     elif "percent_lost" in fields:
                         return "capture_loss"
-                    elif "analyzer" in fields:
+                    elif "analyzer" in fields or "analyzers" in fields:
                         return "dpd"
-                    elif "port_proto" in fields or ("host" in fields and "service" in fields):
+                    elif "port_proto" in fields or ("host" in fields and "service" in fields and "port_num" in fields):
                         return "known_services"
+                    elif "query" in fields and "qtype" in fields:
+                        return "dns"
+                    elif "method" in fields and "uri" in fields:
+                        return "http"
     except Exception:
         pass
     name = file_path.name.lower()
-    for candidate in ("weird", "tunnel", "dpd", "capture_loss", "known_services", "known_hosts"):
+    for candidate in (
+        "capture_loss", "known_services", "known_hosts", "weird", "notice",
+        "tunnel", "dns", "http", "ssl", "tls", "x509", "files", "ssh",
+        "ftp", "smtp", "dhcp", "arp", "dpd", "conn",
+    ):
         if candidate in name:
             return candidate
     return "conn"
@@ -148,6 +174,28 @@ def upload_log():
     if not file or not file.filename:
         raise ApiError(400, "EMPTY_FILE", "No file selected or file name is empty.")
 
+    run_immediately_raw = request.form.get("runImmediately", "true").strip().lower()
+    if run_immediately_raw not in ("true", "1", "yes", "false", "0", "no"):
+        raise ApiError(400, "BAD_REQUEST", "runImmediately must be true or false.")
+    run_immediately = run_immediately_raw in ("true", "1", "yes")
+
+    raw_mode = request.form.get("mode")
+    mode = raw_mode.strip().upper() if raw_mode and raw_mode.strip() else "MULTITHREADED"
+    if mode not in ("SEQUENTIAL", "MULTITHREADED", "BENCHMARK"):
+        raise ApiError(400, "BAD_REQUEST", "mode must be SEQUENTIAL, MULTITHREADED, or BENCHMARK.")
+
+    raw_threads = request.form.get("threads")
+    if raw_threads is None or not raw_threads.strip():
+        threads = 4
+    else:
+        threads_text = raw_threads.strip()
+        try:
+            threads = int(threads_text)
+        except ValueError:
+            raise ApiError(400, "INVALID_THREADS", "Thread count must be a whole number from 1 to 16.") from None
+        if not (1 <= threads <= 16):
+            raise ApiError(400, "INVALID_THREADS", "Thread count must be a whole number from 1 to 16.")
+
     orig_name = Path(file.filename).name
     clean_name = re.sub(r"[^A-Za-z0-9._-]", "_", orig_name)
     if not clean_name or clean_name.startswith("."):
@@ -157,17 +205,6 @@ def upload_log():
     log_dir.mkdir(parents=True, exist_ok=True)
     target_path = log_dir / clean_name
     file.save(target_path)
-
-    run_immediately = request.form.get("runImmediately", "true").lower() in ("true", "1", "yes")
-    mode = (request.form.get("mode") or "MULTITHREADED").upper()
-    if mode not in ("SEQUENTIAL", "MULTITHREADED", "BENCHMARK"):
-        mode = "MULTITHREADED"
-    try:
-        threads = int(request.form.get("threads", 4))
-        if not (1 <= threads <= 16):
-            threads = 4
-    except (ValueError, TypeError):
-        threads = 4
 
     detected_log_type = _detect_log_type(target_path)
 
