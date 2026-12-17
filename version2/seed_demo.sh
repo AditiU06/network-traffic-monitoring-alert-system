@@ -7,6 +7,6 @@ if [ -d ".venv/bin" ]; then
     PYTHON_BIN=".venv/bin/python"
 fi
 
-export PYTHONPATH="$PWD:$PWD/E3_E4_Backend/backend:$PWD/E2_Threat_Detection:$PWD/Integration/Contracts${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH="$PWD:$PWD/e3_e4_backend:$PWD/e2_threat_detection:$PWD/integration/contracts${PYTHONPATH:+:$PYTHONPATH}"
 
-exec "$PYTHON_BIN" E3_E4_Backend/backend/seed_demo.py "$@"
+exec "$PYTHON_BIN" e3_e4_backend/seed_demo.py "$@"

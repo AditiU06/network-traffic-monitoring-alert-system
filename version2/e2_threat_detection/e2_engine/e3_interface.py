@@ -1,70 +1,60 @@
-"""Interface contract between Engine 2 (E2) and Engine 3 (E3).
-
-Defines `E3Interface` (implemented by `E3ServiceAdapter` for real SQLite persistence)
-and `InMemoryE3` (in-memory stand-in used by isolated unit tests and CLI demos).
-"""
-from __future__ import annotations
-
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, List, Optional
 
 
 @dataclass
 class EventPage:
-    events: List[Dict[str, Any]]
-    next_cursor: Optional[Any] = None      # None = no more pages
+    events: list
+    next_cursor: object = None
 
 
 @dataclass
 class SaveResult:
     inserted: int
-    duplicates: int = 0                    # alert_ids E3 already had (ignored, not an error)
-    rejected: int = 0                      # alerts rejected by E3 validation/constraints
+    duplicates: int = 0
+    rejected: int = 0
 
 
 class E3Interface(ABC):
-    """Minimum storage interface required by E2Engine."""
 
     @abstractmethod
-    def get_run_status(self, run_id: str) -> str:
-        """Return run status (e.g. 'COMPLETED') for ``run_id``."""
+    def get_run_status(self, run_id):
+        pass
 
     @abstractmethod
-    def fetch_events(self, run_id: str, cursor: Optional[Any] = None, limit: int = 5000) -> EventPage:
-        """Fetch parsed events of one run, page by page (cursor=None for the first page)."""
+    def fetch_events(self, run_id, cursor=None, limit=5000):
+        pass
 
     @abstractmethod
-    def save_alerts(self, alerts: List[Dict[str, Any]]) -> SaveResult:
-        """Store alerts idempotently on alert_id; raise on failure so E2 retries."""
+    def save_alerts(self, alerts):
+        pass
 
-    def mark_run_evaluated(self, run_id: str, summary: Dict[str, Any]) -> None:
-        """Optional hook to record that E2 finished evaluating ``run_id``."""
+    def mark_run_evaluated(self, run_id, summary):
+        pass
 
 
 class InMemoryE3(E3Interface):
-    """In-memory stand-in for E3 used by unit tests and offline CLI demos."""
 
-    def __init__(self) -> None:
-        self.events: Dict[str, List[Dict[str, Any]]] = {}
-        self.status: Dict[str, str] = {}
-        self.alerts: Dict[str, Dict[str, Any]] = {}
-        self.evaluated: Dict[str, Dict[str, Any]] = {}
+    def __init__(self):
+        self.events = {}
+        self.status = {}
+        self.alerts = {}
+        self.evaluated = {}
 
-    def add_events(self, run_id: str, events: Iterable[Dict[str, Any]], status: str = "COMPLETED") -> None:
+    def add_events(self, run_id, events, status="COMPLETED"):
         self.events.setdefault(run_id, []).extend(events)
         self.status[run_id] = status
 
-    def get_run_status(self, run_id: str) -> str:
+    def get_run_status(self, run_id):
         return self.status.get(run_id, "UNKNOWN")
 
-    def fetch_events(self, run_id: str, cursor: Optional[Any] = None, limit: int = 5000) -> EventPage:
+    def fetch_events(self, run_id, cursor=None, limit=5000):
         data = self.events.get(run_id, [])
         start = cursor or 0
         end = start + limit
         return EventPage(data[start:end], end if end < len(data) else None)
 
-    def save_alerts(self, alerts: List[Dict[str, Any]]) -> SaveResult:
+    def save_alerts(self, alerts):
         inserted = 0
         duplicates = 0
         for alert in alerts:
@@ -75,5 +65,5 @@ class InMemoryE3(E3Interface):
                 inserted += 1
         return SaveResult(inserted, duplicates)
 
-    def mark_run_evaluated(self, run_id: str, summary: Dict[str, Any]) -> None:
+    def mark_run_evaluated(self, run_id, summary):
         self.evaluated[run_id] = summary

@@ -1,4 +1,3 @@
-"""Opens the SQLite database. Only Engine 3 (E3) should import this."""
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -7,27 +6,18 @@ SCHEMA_FILE = Path(__file__).with_name("schema.sql")
 
 
 def get_connection(db_path: str, busy_timeout: float = 5.0) -> sqlite3.Connection:
-    # isolation_level=None -> we control transactions ourselves (see transaction()).
     conn = sqlite3.connect(db_path, timeout=busy_timeout, isolation_level=None)
-    conn.row_factory = sqlite3.Row            # rows behave like dicts
-    conn.execute("PRAGMA foreign_keys = ON")  # SQLite ignores foreign keys unless this is on
-    conn.execute("PRAGMA journal_mode = WAL") # readers don't block the writer
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
     return conn
 
 
 def _migrate_network_event(conn: sqlite3.Connection) -> None:
-    """Idempotent migration for the network_event table.
-
-    1. ADD any missing columns (simple ALTER TABLE).
-    2. If source_ip or destination_ip still carry NOT NULL, recreate the table
-       so they become nullable.  All existing data, foreign keys, and indexes
-       are preserved.
-    """
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(network_event)").fetchall()}
     if not cols:
         return
 
-    # Phase 1 — add columns that may be absent in older databases
     addable = [
         ("uid",                "TEXT"),
         ("history",            "TEXT"),
@@ -40,7 +30,6 @@ def _migrate_network_event(conn: sqlite3.Connection) -> None:
         ("notice_type",        "TEXT"),
         ("percent_lost",       "REAL"),
         ("acks",               "INTEGER"),
-        # Canonical-contract columns (no DEFAULT so historical rows keep NULL)
         ("record_ordinal",     "INTEGER"),
         ("source_format",      "TEXT"),
         ("record_type",        "TEXT"),
@@ -51,8 +40,7 @@ def _migrate_network_event(conn: sqlite3.Connection) -> None:
         if col_name not in cols:
             conn.execute(f"ALTER TABLE network_event ADD COLUMN {col_name} {col_def}")
 
-    # Phase 2 — make source_ip / destination_ip nullable if they are NOT NULL.
-    # SQLite does not support ALTER COLUMN, so we must recreate the table.
+    # SQLite cannot ALTER COLUMN to drop NOT NULL, so recreate the table if needed.
     col_info = {r["name"]: dict(r) for r in conn.execute("PRAGMA table_info(network_event)").fetchall()}
     src_notnull = col_info.get("source_ip", {}).get("notnull", 0)
     dst_notnull = col_info.get("destination_ip", {}).get("notnull", 0)
@@ -102,7 +90,6 @@ def _migrate_network_event(conn: sqlite3.Connection) -> None:
                 )
             """)
 
-            # Copy existing rows — only the columns that exist in BOTH old and new tables
             new_col_set = {r["name"] for r in conn.execute("PRAGMA table_info(network_event_new)").fetchall()}
             shared = [c for c in current_cols if c in new_col_set]
             shared_list = ", ".join(shared)
@@ -110,7 +97,6 @@ def _migrate_network_event(conn: sqlite3.Connection) -> None:
             conn.execute("DROP TABLE network_event")
             conn.execute("ALTER TABLE network_event_new RENAME TO network_event")
 
-            # Recreate indexes
             conn.execute("CREATE INDEX IF NOT EXISTS idx_event_timestamp_src_ip ON network_event (event_timestamp, source_ip)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_event_run ON network_event (run_id)")
 
@@ -127,7 +113,6 @@ def _migrate_network_event(conn: sqlite3.Connection) -> None:
         finally:
             conn.execute("PRAGMA foreign_keys = ON")
 
-    # Phase 3 — partial unique index on (run_id, record_ordinal)
     existing_indexes = {r["name"] for r in conn.execute(
         "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='network_event'"
     ).fetchall()}
@@ -139,14 +124,10 @@ def _migrate_network_event(conn: sqlite3.Connection) -> None:
 
 
 def _migrate_alert(conn: sqlite3.Connection) -> None:
-    """Idempotent migration for the alert table: add network/priority columns,
-    make affected_ip nullable, and replace legacy affected_ip-only UNIQUE constraint
-    with source/destination-aware deduplication index."""
     col_info = {r["name"]: dict(r) for r in conn.execute("PRAGMA table_info(alert)").fetchall()}
     if not col_info:
         return
 
-    # Phase 1 — add columns that may be absent in older databases (no DEFAULT so historical rows keep NULL)
     addable = [
         ("source_ip",        "TEXT"),
         ("destination_ip",   "TEXT"),
@@ -158,7 +139,6 @@ def _migrate_alert(conn: sqlite3.Connection) -> None:
         if col_name not in col_info:
             conn.execute(f"ALTER TABLE alert ADD COLUMN {col_name} {col_def}")
 
-    # Phase 2 — rebuild alert table if affected_ip is NOT NULL or legacy table-level UNIQUE exists
     affected_notnull = col_info.get("affected_ip", {}).get("notnull", 0)
     has_legacy_unique = False
     for idx in conn.execute("PRAGMA index_list(alert)").fetchall():
@@ -218,7 +198,6 @@ def _migrate_alert(conn: sqlite3.Connection) -> None:
         finally:
             conn.execute("PRAGMA foreign_keys = ON")
 
-    # Phase 3 — ensure NULL-safe composite deduplication index exists
     existing_indexes = {
         r["name"]
         for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='alert'").fetchall()
@@ -231,7 +210,6 @@ def _migrate_alert(conn: sqlite3.Connection) -> None:
 
 
 def init_db(conn: sqlite3.Connection) -> None:
-    """Create all tables once. Does nothing if they already exist, and migrates missing columns."""
     exists = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='processing_run'"
     ).fetchone()
@@ -244,8 +222,7 @@ def init_db(conn: sqlite3.Connection) -> None:
 
 @contextmanager
 def transaction(conn: sqlite3.Connection):
-    """All-or-nothing block: commit if the block finishes, roll back if it raises."""
-    conn.execute("BEGIN IMMEDIATE")           # take the write lock up front
+    conn.execute("BEGIN IMMEDIATE")
     try:
         yield conn
     except BaseException:

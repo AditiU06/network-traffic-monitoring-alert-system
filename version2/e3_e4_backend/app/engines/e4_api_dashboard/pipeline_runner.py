@@ -1,17 +1,8 @@
-"""Interface and stand-in runner for handing processing runs from E4 to E1.
-
-In production, ``PipelineCoordinator`` (``integration.orchestration``) implements
-``PipelineRunner`` (defined in ``integration.contracts.ports``). ``DemoProcessor`` is
-retained as an explicit stand-in when testing the E4 API/dashboard in isolation.
-"""
-from __future__ import annotations
-
 import logging
 import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Optional, TypeVar
 
 _workspace_root = Path(__file__).resolve().parents[4]
 if _workspace_root.exists() and str(_workspace_root) not in sys.path:
@@ -19,25 +10,22 @@ if _workspace_root.exists() and str(_workspace_root) not in sys.path:
 
 from integration.contracts.ports import PipelineRunner
 
-T = TypeVar("T")
-
 log = logging.getLogger("e4.processor")
 
 
-def _parse_optional(value: Optional[str], cast: Callable[[str], T]) -> Optional[T]:
+def _parse_optional(value, cast):
     return None if value is None or value in ("-", "(empty)", "") else cast(value)
 
 
 class DemoProcessor(PipelineRunner):
-    """Explicit stand-in runner for isolated E4 testing without E1/E2."""
 
-    def __init__(self, service: Any) -> None:
+    def __init__(self, service):
         self.service = service
 
-    def start(self, run_id: str, log_path: Path, mode: str, threads: int) -> None:
+    def start(self, run_id, log_path, mode, threads):
         threading.Thread(target=self._work, args=(run_id, log_path, mode, threads), daemon=True).start()
 
-    def _work(self, run_id: str, log_path: Path, mode: str, threads: int) -> None:
+    def _work(self, run_id, log_path, mode, threads):
         svc = self.service
         start_time = time.perf_counter()
         run = svc.get_run(run_id)
@@ -100,5 +88,5 @@ class DemoProcessor(PipelineRunner):
                 "completed_at": time.time(),
             })
         except Exception:
-            log.exception("run %s failed", run_id)      # details stay in the server log
+            log.exception("run %s failed", run_id)
             svc.save_processing_run({**run_args, "status": "FAILED"})

@@ -7,32 +7,32 @@ if [ -d ".venv/bin" ]; then
     PYTHON_BIN=".venv/bin/python"
 fi
 
-export PYTHONPATH="$PWD:$PWD/E1_Concurrent_Log_Processing:$PWD/E3_E4_Backend/backend:$PWD/E2_Threat_Detection:$PWD/Integration/Contracts${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH="$PWD:$PWD/e1_log_processing:$PWD/e3_e4_backend:$PWD/e2_threat_detection:$PWD/integration/contracts${PYTHONPATH:+:$PYTHONPATH}"
 
 echo "============================================================================"
-echo "1/4 Running E1 Concurrent Log Processing Tests (7 tests)..."
+echo "1/4 Running E1 Log Processing Tests..."
 echo "============================================================================"
-"$PYTHON_BIN" -m unittest discover -s E1_Concurrent_Log_Processing/tests -v
-
-echo ""
-echo "============================================================================"
-echo "2/4 Running E2 Threat Detection Tests (44 tests)..."
-echo "============================================================================"
-"$PYTHON_BIN" -m unittest discover -s E2_Threat_Detection/tests -v
+"$PYTHON_BIN" -m pytest e1_log_processing/tests -v
 
 echo ""
 echo "============================================================================"
-echo "3/4 Running E3/E4 Backend Tests (46 tests)..."
+echo "2/4 Running E2 Threat Detection Tests..."
 echo "============================================================================"
-"$PYTHON_BIN" -m pytest E3_E4_Backend/backend/tests -q
+"$PYTHON_BIN" -m pytest e2_threat_detection/tests -v
 
 echo ""
 echo "============================================================================"
-echo "4/4 Running Integration Coordinator Tests (3 tests)..."
+echo "3/4 Running E3/E4 Backend Tests..."
 echo "============================================================================"
-"$PYTHON_BIN" -m pytest Integration/Orchestration/test_coordinator.py -v
+"$PYTHON_BIN" -m pytest e3_e4_backend/tests -q
 
 echo ""
 echo "============================================================================"
-echo "ALL 100 TESTS PASSED SUCCESSFULLY!"
+echo "4/4 Running Integration Tests..."
+echo "============================================================================"
+"$PYTHON_BIN" -m pytest integration -v
+
+echo ""
+echo "============================================================================"
+echo "ALL TESTS PASSED SUCCESSFULLY!"
 echo "============================================================================"

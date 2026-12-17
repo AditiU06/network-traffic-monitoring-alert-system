@@ -1,4 +1,3 @@
-"""Everything that only READS. Every value goes in as a ? parameter, never glued into the SQL text."""
 import json
 import sqlite3
 import time
@@ -10,8 +9,7 @@ MAX_PAGE_SIZE = 200
 STATUSES = ("OPEN", "ACKNOWLEDGED", "RESOLVED")
 
 
-def _hydrate(row) -> dict:
-    """Convert a sqlite3.Row from network_event into a dict with decoded attributes."""
+def _hydrate(row):
     d = dict(row)
     raw_attrs = d.get("attributes_json")
     if isinstance(raw_attrs, str) and raw_attrs:
@@ -26,7 +24,6 @@ def _hydrate(row) -> dict:
 
 
 def run_query(conn, sql, params=(), timeout_ms=3000):
-    """Run one query, and stop it if it takes longer than timeout_ms."""
     deadline = time.monotonic() + timeout_ms / 1000
     conn.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 1000)
     try:
@@ -60,7 +57,7 @@ def _time_filter(col, from_ts, to_ts, where, params):
 
 
 def search_events(conn, *, ip=None, source_ip=None, destination_ip=None, protocol=None, run_id=None,
-                  from_ts=None, to_ts=None, page=1, size=50, timeout_ms=3000) -> dict:
+                  from_ts=None, to_ts=None, page=1, size=50, timeout_ms=3000):
     page, size = _page(page, size)
     where, p = [], []
     if ip:
@@ -86,7 +83,7 @@ def search_events(conn, *, ip=None, source_ip=None, destination_ip=None, protoco
 
 
 def search_alerts(conn, *, severity=None, status=None, ip=None, run_id=None, rule_code=None,
-                  from_ts=None, to_ts=None, page=1, size=50, timeout_ms=3000) -> dict:
+                  from_ts=None, to_ts=None, page=1, size=50, timeout_ms=3000):
     page, size = _page(page, size)
     where, p = [], []
     if severity:
@@ -113,7 +110,7 @@ def search_alerts(conn, *, severity=None, status=None, ip=None, run_id=None, rul
     return {"total": total, "page": page, "size": size, "items": [dict(r) for r in rows]}
 
 
-def get_alert(conn, alert_id) -> dict:
+def get_alert(conn, alert_id):
     rows = run_query(conn, "SELECT a.*, s.severity_name, s.priority_rank FROM alert a "
                            "JOIN severity_level s ON s.severity_id = a.severity_id WHERE a.alert_id = ?", (alert_id,))
     if not rows:
@@ -125,9 +122,7 @@ def get_alert(conn, alert_id) -> dict:
     return alert
 
 
-def get_events_for_detection(conn, run_id, limit=1000, offset=0, cursor=None) -> list:
-    """The next events E2 has not checked yet, oldest first. E2 marks them evaluated when done.
-    Supports keyset pagination via cursor=(timestamp, event_id) and offset-based pagination."""
+def get_events_for_detection(conn, run_id, limit=1000, offset=0, cursor=None):
     try:
         limit = int(limit)
     except (TypeError, ValueError):
@@ -166,28 +161,28 @@ def get_events_for_detection(conn, run_id, limit=1000, offset=0, cursor=None) ->
     return [_hydrate(r) for r in run_query(conn, sql, params)]
 
 
-def get_run(conn, run_id) -> dict:
+def get_run(conn, run_id):
     rows = run_query(conn, "SELECT * FROM processing_run WHERE run_id = ?", (run_id,))
     if not rows:
         raise RunNotFound(run_id)
     return dict(rows[0])
 
 
-def list_runs(conn, page=1, size=50) -> dict:
+def list_runs(conn, page=1, size=50):
     page, size = _page(page, size)
     total = run_query(conn, "SELECT COUNT(*) FROM processing_run")[0][0]
     rows = run_query(conn, "SELECT * FROM processing_run ORDER BY started_at DESC LIMIT ? OFFSET ?", (size, (page - 1) * size))
     return {"total": total, "page": page, "size": size, "items": [dict(r) for r in rows]}
 
 
-def get_performance_results(conn, run_id) -> dict:
+def get_performance_results(conn, run_id):
     get_run(conn, run_id)
     metrics = [dict(r) for r in run_query(conn, "SELECT * FROM performance_metric WHERE run_id = ? ORDER BY execution_mode", (run_id,))]
     comp = run_query(conn, "SELECT * FROM benchmark_comparison WHERE run_id = ?", (run_id,))
     return {"run_id": run_id, "metrics": metrics, "comparison": dict(comp[0]) if comp else None}
 
 
-def get_dashboard_summary(conn, run_id=None) -> dict:
+def get_dashboard_summary(conn, run_id=None):
     rf, rp = ("WHERE run_id = ?", (run_id,)) if run_id else ("", ())
     af, ap = ("AND a.run_id = ?", (run_id,)) if run_id else ("", ())
     if run_id:
@@ -210,7 +205,6 @@ def get_user_by_username(conn, username):
 
 
 def get_session_user(conn, token_hash):
-    """The user behind a login token, or None if the token is unknown, revoked, expired or the user is disabled."""
     from datetime import datetime, timezone
     rows = run_query(conn, "SELECT u.user_id, u.username, u.full_name, u.is_active, r.role_name, s.session_id, s.expires_at, s.is_revoked "
                            "FROM auth_session s JOIN user_account u ON u.user_id = s.user_id "
@@ -223,8 +217,7 @@ def get_session_user(conn, token_hash):
     return u
 
 
-def list_benchmarks(conn, page=1, size=20) -> dict:
-    """Runs that have performance numbers, newest first, each with its per-mode metrics and comparison."""
+def list_benchmarks(conn, page=1, size=20):
     page, size = _page(page, size)
     cond = "EXISTS (SELECT 1 FROM performance_metric m WHERE m.run_id = r.run_id)"
     total = run_query(conn, f"SELECT COUNT(*) FROM processing_run r WHERE {cond}")[0][0]

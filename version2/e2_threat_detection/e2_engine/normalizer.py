@@ -1,14 +1,7 @@
-"""Turns a raw record (dict) from E3 or canonical contracts into a NetEvent.
-
-ALIASES lists every accepted input field name for each normalized attribute;
-this is the single place where raw input field names are mapped for E2.
-"""
-from __future__ import annotations
-
 import ipaddress
 import re
+from collections.abc import Mapping
 from datetime import datetime, timezone
-from typing import Any, FrozenSet, Mapping, Optional
 
 from .models import NetEvent
 
@@ -65,14 +58,14 @@ _IPV6_ICMP_LABELS = frozenset({"icmp6", "icmpv6", "ipv6-icmp"})
 _IP_PROTO_TO_NAME = {1: "icmp", 6: "tcp", 17: "udp", 58: "icmp"}
 
 
-def normalize_proto(v: Any) -> Optional[str]:
+def normalize_proto(v):
     if v in _MISSING:
         return None
     s = str(v).strip().lower()
     return _PROTO_ALIASES.get(s, s)
 
 
-def _pick(raw: Mapping[str, Any], field: str) -> Any:
+def _pick(raw, field):
     aliases = ALIASES.get(field, [field])
     for name in aliases:
         if name in raw and raw[name] not in _MISSING:
@@ -85,7 +78,7 @@ def _pick(raw: Mapping[str, Any], field: str) -> Any:
     return None
 
 
-def parse_ts(v: Any) -> float:
+def parse_ts(v):
     if isinstance(v, bool):
         raise EventValidationError(f"invalid timestamp: {v!r}")
     if isinstance(v, (int, float)):
@@ -104,7 +97,7 @@ def parse_ts(v: Any) -> float:
         raise EventValidationError(f"invalid timestamp: {v!r}")
 
 
-def parse_ip(v: Any, name: str) -> Optional[str]:
+def parse_ip(v, name):
     if v in _MISSING:
         return None
     try:
@@ -113,7 +106,7 @@ def parse_ip(v: Any, name: str) -> Optional[str]:
         raise EventValidationError(f"invalid {name}: {v!r}")
 
 
-def parse_port(v: Any, name: str) -> Optional[int]:
+def parse_port(v, name):
     if v in _MISSING:
         return None
     try:
@@ -125,7 +118,7 @@ def parse_port(v: Any, name: str) -> Optional[int]:
     return p
 
 
-def _opt_int(v: Any) -> Optional[int]:
+def _opt_int(v):
     if isinstance(v, bool):
         return None
     try:
@@ -134,7 +127,7 @@ def _opt_int(v: Any) -> Optional[int]:
         return None
 
 
-def _opt_float(v: Any) -> Optional[float]:
+def _opt_float(v):
     if isinstance(v, bool):
         return None
     try:
@@ -143,7 +136,7 @@ def _opt_float(v: Any) -> Optional[float]:
         return None
 
 
-def parse_bool(v: Any) -> Optional[bool]:
+def parse_bool(v):
     if isinstance(v, bool):
         return v
     if v in _MISSING:
@@ -156,9 +149,7 @@ def parse_bool(v: Any) -> Optional[bool]:
     return None
 
 
-def parse_flags(v: Any) -> Optional[FrozenSet[str]]:
-    """Accepts 'FUP', 'SYN,ACK', ['SYN'], 0x29, 41, 'NONE'. Returns frozenset of
-    letters, empty set (= NULL flags) or None (= unknown)."""
+def parse_flags(v):
     if v in _MISSING:
         return None
     if isinstance(v, (set, frozenset, list, tuple)):
@@ -188,7 +179,7 @@ def parse_flags(v: Any) -> Optional[FrozenSet[str]]:
     return None
 
 
-def _labels(weird: Any, notice: Any) -> FrozenSet[str]:
+def _labels(weird, notice):
     out = set()
     for v in (weird, notice):
         if v in _MISSING:
@@ -201,7 +192,7 @@ def _labels(weird: Any, notice: Any) -> FrozenSet[str]:
     return frozenset(out)
 
 
-def normalize_event(raw: Any, default_run_id: Optional[str] = None) -> NetEvent:
+def normalize_event(raw, default_run_id=None):
     if isinstance(raw, NetEvent):
         return raw
     if not isinstance(raw, Mapping):

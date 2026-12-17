@@ -1,58 +1,46 @@
-"""E2 orchestration: fetch from E3 -> normalise -> sort -> detect -> cooldown -> heap -> send to E3."""
-from __future__ import annotations
-
 import time
 from collections import Counter
 from datetime import datetime, timezone
-from typing import Any, Callable, Iterable, List, Optional, Set, Tuple
 
 from .config import DEFAULT_BLACKLIST_PATH, DEFAULT_RULES_PATH, E2Config
 from .cooldown import CooldownManager
 from .detectors import DetectorSet
-from .e3_interface import E3Interface
 from .heap import AlertMaxHeap
-from .models import Alert, DetectionSummary, Hit, make_alert_id
+from .models import Alert, DetectionSummary, make_alert_id
 from .normalizer import EventValidationError, normalize_event
 from .rules_loader import load_blacklist, load_rules
 
 
-def _natural_sort_key(value: Any) -> Tuple[int, int, str]:
+def _natural_sort_key(value):
     text = str(value)
     return (0, int(text), "") if text.isdigit() else (1, 0, text)
 
 
 class E2Engine:
-    """Rule-based threat detection and alert prioritization engine."""
 
     def __init__(
         self,
-        e3: Optional[E3Interface] = None,
-        config: Optional[E2Config] = None,
-        rules_path: str = DEFAULT_RULES_PATH,
-        blacklist_path: str = DEFAULT_BLACKLIST_PATH,
-        blacklist: Optional[Iterable[str]] = None,
-        clock: Callable[[], float] = time.time,
-        sleep: Callable[[float], None] = time.sleep,
-    ) -> None:
+        e3=None,
+        config=None,
+        rules_path=DEFAULT_RULES_PATH,
+        blacklist_path=DEFAULT_BLACKLIST_PATH,
+        blacklist=None,
+        clock=time.time,
+        sleep=time.sleep,
+    ):
         self.e3 = e3
         self.config = config or E2Config()
         self.rules = load_rules(rules_path, self.config.include_supplementary_rules)
-        self.startup_warnings: List[str] = []
+        self.startup_warnings = []
         if blacklist is None:
             blacklist, bad_entries = load_blacklist(blacklist_path)
             self.startup_warnings.extend(bad_entries)
-        self.blacklist: Set[str] = set(blacklist)
+        self.blacklist = set(blacklist)
         self.clock = clock
         self.sleep = sleep
-        self.pending: List[Alert] = []        # alerts E3 has not accepted yet (retry queue)
+        self.pending = []
 
-    # ------------------------------------------------------------ pure detection (no E3)
-    def process_events(
-        self,
-        raw_events: Iterable[Any],
-        run_id: Optional[str] = None,
-    ) -> Tuple[List[Alert], DetectionSummary]:
-        """Normalize, sort, evaluate rules, apply cooldowns, and return prioritized alerts."""
+    def process_events(self, raw_events, run_id=None):
         start_time = time.perf_counter()
         cfg = self.config
         summary = DetectionSummary(run_id=run_id)
@@ -66,17 +54,17 @@ class E2Engine:
                 events.append(normalize_event(raw, run_id))
             except EventValidationError as exc:
                 self._note_errors(summary, [f"invalid record skipped: {exc}"])
-            except Exception as exc:                       # never let one record stop the run
+            except Exception as exc:
                 self._note_errors(summary, [f"unexpected error on record: {exc!r}"])
-        events.sort(key=lambda ev: (ev.ts, _natural_sort_key(ev.event_id)))   # same order in every mode
+        events.sort(key=lambda ev: (ev.ts, _natural_sort_key(ev.event_id)))
 
         detector_set = DetectorSet(self.rules, self.blacklist, cfg.max_related_events)
         summary.rules_evaluated = len(detector_set.rules)
         cooldown = CooldownManager(cfg.cooldown_sec)
         max_cooldown_sec = max([cfg.cooldown_sec] + [rule.cooldown_sec or 0 for rule in self.rules])
         heap = AlertMaxHeap()
-        by_rule: Counter = Counter()
-        by_severity: Counter = Counter()
+        by_rule = Counter()
+        by_severity = Counter()
 
         for index, event in enumerate(events, 1):
             try:
@@ -114,7 +102,7 @@ class E2Engine:
         summary.duration_sec = time.perf_counter() - start_time
         return heap.drain(), summary
 
-    def _make_alert(self, hit: Hit, run_id: Optional[str]) -> Alert:
+    def _make_alert(self, hit, run_id):
         rule = hit.rule
         return Alert(
             alert_id=make_alert_id(run_id, rule.rule_id, hit.src_ip, hit.trigger_event_id),
@@ -133,9 +121,7 @@ class E2Engine:
             run_id=run_id,
         )
 
-    # ------------------------------------------------------------ full E3 round-trip
-    def run(self, run_id: str) -> DetectionSummary:
-        """Fetch unevaluated events from E3, run detection, and persist prioritized alerts."""
+    def run(self, run_id):
         if self.e3 is None:
             raise RuntimeError("E2Engine.run() needs an E3Interface")
         cfg = self.config
@@ -153,7 +139,7 @@ class E2Engine:
                 cursor = page.next_cursor
 
         alerts, summary = self.process_events(pages(), run_id)
-        self.pending.extend(alerts)           # heap order = Critical first
+        self.pending.extend(alerts)
         self._flush(summary)
         if summary.alerts_pending == 0:
             try:
@@ -162,13 +148,12 @@ class E2Engine:
                 self._note_errors(summary, [f"mark_run_evaluated failed: {exc!r}"])
         return summary
 
-    def flush_pending(self) -> DetectionSummary:
-        """Retry sending any alerts left in the pending queue."""
+    def flush_pending(self):
         summary = DetectionSummary()
         self._flush(summary)
         return summary
 
-    def _flush(self, summary: DetectionSummary) -> None:
+    def _flush(self, summary):
         size = self.config.send_batch_size
         while self.pending:
             batch = self.pending[:size]
@@ -187,10 +172,10 @@ class E2Engine:
                     if attempt < self.config.max_retries:
                         self.sleep(self.config.retry_delay_sec)
             else:
-                break                          # keep the rest queued; try again on next run()
+                break
         summary.alerts_pending = len(self.pending)
 
-    def _note_errors(self, summary: DetectionSummary, messages: List[str]) -> None:
+    def _note_errors(self, summary, messages):
         for msg in messages:
             summary.errors += 1
             if len(summary.error_samples) < self.config.max_error_samples:

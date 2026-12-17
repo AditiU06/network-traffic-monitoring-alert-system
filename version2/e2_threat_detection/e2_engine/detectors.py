@@ -1,26 +1,13 @@
-"""Detectors: the code behind each rule's machine-readable condition (rules.json).
-
-Single-event detectors : LabelDetector, SourceDetector, MatchDetector, BlacklistDetector
-Time-window detectors  : WindowUniqueDetector (N unique X per key within T seconds)
-                         WindowComboDetector  (>= N events per key within T, optionally
-                                               several event kinds that must co-occur)
-Window rules assume events arrive sorted by (ts, event_id); the engine guarantees it.
-Window boundary: an event is inside the window if (now - event_ts) <= window_sec.
-"""
-from __future__ import annotations
-
 import operator
 from collections import deque
-from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Set, Tuple
 
-from .models import Hit, NetEvent, Rule
+from .models import Hit
 from .normalizer import parse_flags
 
 CMP = {"gt": operator.gt, "ge": operator.ge}
 _ALL_FIELDS = ["src_ip", "dst_ip", "src_port", "dst_port"]
 
 
-# --------------------------------------------------------------- filter mini-language
 def _n(v):
     return v.lower() if isinstance(v, str) else v
 
@@ -45,7 +32,7 @@ _OPS = {
 }
 
 
-def _cond_ok(val, cond) -> bool:
+def _cond_ok(val, cond):
     if isinstance(cond, dict):
         if val is None:
             return bool(cond.get("or_missing"))
@@ -60,15 +47,15 @@ def _cond_ok(val, cond) -> bool:
     return _OPS["eq"](val, cond)
 
 
-def match_filter(e: NetEvent, flt: Dict[str, Any]) -> bool:
+def match_filter(e, flt):
     return all(_cond_ok(getattr(e, f, None), c) for f, c in flt.items())
 
 
-def required_fields(flt: Dict[str, Any]) -> List[str]:
+def required_fields(flt):
     return [f for f, c in flt.items() if not (isinstance(c, dict) and c.get("or_missing"))]
 
 
-def proto_hint(flt: Dict[str, Any]):
+def proto_hint(flt):
     c = flt.get("proto")
     if c is None:
         return None
@@ -79,18 +66,11 @@ def proto_hint(flt: Dict[str, Any]):
     return {str(x).lower() for x in (c if isinstance(c, list) else [c])}
 
 
-def _has(e: NetEvent, fields: List[str]) -> bool:
+def _has(e, fields):
     return all(getattr(e, f, None) is not None for f in fields)
 
 
-def _hit(
-    rule: Rule,
-    e: NetEvent,
-    detail: str,
-    report: Optional[List[str]] = None,
-    values: Optional[Dict[str, Any]] = None,
-    related: Optional[List[Any]] = None,
-) -> Hit:
+def _hit(rule, e, detail, report=None, values=None, related=None):
     report = report or _ALL_FIELDS
     v = values if values is not None else {f: getattr(e, f) for f in report}
     return Hit(rule=rule, detail=detail, src_ip=v.get("src_ip"), dst_ip=v.get("dst_ip"),
@@ -99,17 +79,14 @@ def _hit(
                trigger_event_id=e.event_id, event_time=e.ts)
 
 
-# --------------------------------------------------------------- single-event
 class LabelDetector:
-    """Matches weird or notice label names against rule labels."""
-
     kind = "label"
 
-    def __init__(self, rule: Rule, spec: Dict[str, Any]) -> None:
+    def __init__(self, rule, spec):
         self.rule = rule
         self.labels = {lbl.lower() for lbl in spec["labels"]}
 
-    def evaluate(self, e: NetEvent) -> Tuple[bool, Optional[Hit]]:
+    def evaluate(self, e):
         hit = None
         if e.labels & self.labels:
             matched = sorted(e.labels & self.labels)[0]
@@ -118,31 +95,27 @@ class LabelDetector:
 
 
 class SourceDetector:
-    """Matches records originating from specific Zeek log sources."""
-
     kind = "source"
 
-    def __init__(self, rule: Rule, spec: Dict[str, Any]) -> None:
+    def __init__(self, rule, spec):
         self.rule = rule
         self.sources = {s.lower() for s in spec["sources"]}
 
-    def evaluate(self, e: NetEvent) -> Tuple[bool, Optional[Hit]]:
+    def evaluate(self, e):
         hit = _hit(self.rule, e, f"record from {e.log_source}.log") if e.log_source in self.sources else None
         return True, hit
 
 
 class MatchDetector:
-    """Evaluates single-event field filter predicates."""
-
     kind = "match"
 
-    def __init__(self, rule: Rule, spec: Dict[str, Any]) -> None:
+    def __init__(self, rule, spec):
         self.rule = rule
         self.filter = spec["filter"]
         self.required = required_fields(self.filter)
         self.protos = proto_hint(self.filter)
 
-    def evaluate(self, e: NetEvent) -> Tuple[bool, Optional[Hit]]:
+    def evaluate(self, e):
         if not _has(e, self.required):
             return False, None
         if not match_filter(e, self.filter):
@@ -155,16 +128,14 @@ class MatchDetector:
 
 
 class BlacklistDetector:
-    """Matches source or destination IPs against a preloaded blacklist hash set."""
-
     kind = "blacklist"
     protos = None
 
-    def __init__(self, rule: Rule, spec: Dict[str, Any], blacklist: Set[str]) -> None:
+    def __init__(self, rule, spec, blacklist):
         self.rule = rule
-        self.blacklist = blacklist       # hash set of normalised IP strings
+        self.blacklist = blacklist
 
-    def evaluate(self, e: NetEvent) -> Tuple[bool, Optional[Hit]]:
+    def evaluate(self, e):
         if e.src_ip is None and e.dst_ip is None:
             return False, None
         for side in ("src_ip", "dst_ip"):
@@ -174,13 +145,12 @@ class BlacklistDetector:
         return True, None
 
 
-# --------------------------------------------------------------- window detectors
 class _UniqueWindow:
     __slots__ = ("dq", "counts")
 
     def __init__(self):
         self.dq = deque()
-        self.counts: Dict[Any, int] = {}
+        self.counts = {}
 
     def evict(self, ts, window):
         dq = self.dq
@@ -213,7 +183,7 @@ class WindowUniqueDetector:
         self.required = required_fields(self.filter) + self.group_by + [self.unique_field]
         self.protos = proto_hint(self.filter)
         self.max_related = max_related
-        self.groups: Dict[tuple, _UniqueWindow] = {}
+        self.groups = {}
 
     def evaluate(self, e):
         if not _has(e, self.required):
@@ -244,9 +214,6 @@ class WindowUniqueDetector:
 
 
 class WindowComboDetector:
-    """Each component = (filter, key fields). The rule fires when, for ONE key value,
-    every component has >= min_count matching events inside the window.
-    One component = a plain 'count >= N in T seconds'. Two = e.g. traceroute."""
     kind = "window_combo"
 
     def __init__(self, rule, spec, max_related=100):
@@ -255,7 +222,7 @@ class WindowComboDetector:
         self.max_related = max_related
         self.report = spec.get("report")
         self.comps = []
-        expected_corr: Optional[tuple] = None
+        expected_corr = None
         for c in spec["components"]:
             keyf = list(c["key_fields"])
             corr_key = tuple(c.get("correlation_key") or c.get("key_as") or keyf)
@@ -281,7 +248,7 @@ class WindowComboDetector:
         self.corr_key = expected_corr or ()
         protos = [proto_hint(c["filter"]) for c in self.comps]
         self.protos = None if any(p is None for p in protos) else set().union(*protos)
-        self.state: Dict[tuple, deque] = {}
+        self.state = {}
 
     def _evict(self, dq, ts):
         while dq and ts - dq[0][0] > self.window:
@@ -331,19 +298,16 @@ class WindowComboDetector:
             del self.state[k]
 
 
-# --------------------------------------------------------------- dispatcher
 class DetectorSet:
-    """Builds every detector from the rules and indexes them in hash maps:
-       label -> detectors, log_source -> detectors, proto -> detectors."""
 
-    def __init__(self, rules: List[Rule], blacklist: Iterable[str], max_related: int = 100) -> None:
-        self.label_index: Dict[str, list] = {}
-        self.source_index: Dict[str, list] = {}
-        self.proto_index: Dict[str, list] = {}
-        self.any_proto: list = []
-        self.window_detectors: list = []
+    def __init__(self, rules, blacklist, max_related=100):
+        self.label_index = {}
+        self.source_index = {}
+        self.proto_index = {}
+        self.any_proto = []
+        self.window_detectors = []
         self.rules = [r for r in rules if r.enabled]
-        self.eligible_counts: Dict[str, int] = {r.rule_id: 0 for r in self.rules}
+        self.eligible_counts = {r.rule_id: 0 for r in self.rules}
         self._label_rules, self._source_rules = {}, {}
         self.saw_labels = False
         self.seen_sources = set()
@@ -380,8 +344,7 @@ class DetectorSet:
                 else:
                     self.any_proto.append(d)
 
-    def evaluate(self, e: NetEvent) -> Tuple[List[Hit], int]:
-        """Returns (hits, number_of_detector_checks)."""
+    def evaluate(self, e):
         cands = []
         if e.labels:
             self.saw_labels = True
@@ -393,7 +356,7 @@ class DetectorSet:
         cands.extend(self.any_proto)
         if e.proto:
             cands.extend(self.proto_index.get(e.proto, ()))
-        hits: Dict[str, Hit] = {}
+        hits = {}
         for d in cands:
             eligible, hit = d.evaluate(e)
             if eligible:
@@ -406,7 +369,7 @@ class DetectorSet:
         for d in self.window_detectors:
             d.prune(now)
 
-    def rules_without_data(self) -> List[str]:
+    def rules_without_data(self):
         out = []
         for r in self.rules:
             if self.eligible_counts[r.rule_id] > 0:

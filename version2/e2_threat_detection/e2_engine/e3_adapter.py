@@ -1,20 +1,8 @@
-"""Adapter connecting E2Engine to Engine 3's DataManagementService.
-
-Translates E2's E3Interface methods into calls on E3's DataManagementService:
-- get_run_status(run_id) -> e3.get_run(run_id)["status"]
-- fetch_events(run_id, cursor, limit) -> e3.get_events_for_detection(run_id, limit, cursor)
-- save_alerts(alerts) -> transforms to E3's schema and calls e3.save_alerts() with retry/busy protection
-- mark_run_evaluated(run_id, summary) -> e3.mark_events_evaluated()
-"""
-from __future__ import annotations
-
 import sqlite3
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
 
-# Ensure version2 root and E3 backend package root are on sys.path
 _workspace_root = Path(__file__).resolve().parent.parent.parent
 _backend_root = _workspace_root / "e3_e4_backend"
 for _p in (_workspace_root, _backend_root):
@@ -26,19 +14,18 @@ from integration.contracts import e3_to_e2_event
 
 
 class E3ServiceAdapter(E3Interface):
-    """Bridges E2 to Team 14's DataManagementService with robust retry & alert loss prevention."""
 
-    def __init__(self, service_or_db_path: Any):
+    def __init__(self, service_or_db_path):
         if isinstance(service_or_db_path, str):
             from app.engines.e3_data_management.service import DataManagementService
             self.service = DataManagementService(service_or_db_path)
         else:
             self.service = service_or_db_path
 
-        self._evaluated_event_ids: List[str] = []
-        self._seen_event_ids: Set[str] = set()
+        self._evaluated_event_ids = []
+        self._seen_event_ids = set()
 
-    def get_run_status(self, run_id: str) -> str:
+    def get_run_status(self, run_id):
         try:
             run = self.service.get_run(run_id)
             status = run.get("status", "UNKNOWN")
@@ -46,8 +33,7 @@ class E3ServiceAdapter(E3Interface):
         except Exception:
             return "UNKNOWN"
 
-    def fetch_events(self, run_id: str, cursor: Optional[Any] = None, limit: int = 5000) -> EventPage:
-        # E3's get_events_for_detection returns unevaluated events ordered by timestamp, event_id
+    def fetch_events(self, run_id, cursor=None, limit=5000):
         raw_events = self.service.get_events_for_detection(run_id, limit=limit, cursor=cursor)
         for ev in raw_events:
             eid = str(ev.get("event_id"))
@@ -55,7 +41,6 @@ class E3ServiceAdapter(E3Interface):
                 self._seen_event_ids.add(eid)
                 self._evaluated_event_ids.append(eid)
 
-        # If fetched fewer than limit, there are no more pages
         if len(raw_events) < limit:
             next_cursor = None
         else:
@@ -65,7 +50,7 @@ class E3ServiceAdapter(E3Interface):
         canonical_events = [e3_to_e2_event(ev) for ev in raw_events]
         return EventPage(events=canonical_events, next_cursor=next_cursor)
 
-    def save_alerts(self, alerts: List[Dict[str, Any]]) -> SaveResult:
+    def save_alerts(self, alerts):
         if not alerts:
             return SaveResult(inserted=0, duplicates=0)
 
@@ -101,9 +86,7 @@ class E3ServiceAdapter(E3Interface):
 
         res = self.service.save_alerts(formatted_alerts)
 
-        # Handle SQLite busy / queued condition: do not falsely report alerts as saved!
         if isinstance(res, dict) and res.get("status") == "QUEUED":
-            # Attempt to flush buffered batch with retry backoff
             flushed_successfully = False
             for _ in range(5):
                 time.sleep(0.05)
@@ -116,7 +99,6 @@ class E3ServiceAdapter(E3Interface):
                     return SaveResult(inserted=inserted, duplicates=suppressed, rejected=rejected)
 
             if not flushed_successfully:
-                # If still queued, raise an error so E2 retains pending alerts rather than dropping them!
                 raise sqlite3.OperationalError("E3 database busy: alert batch could not be committed (queued in buffer)")
 
         inserted = res.get("inserted", 0)
@@ -124,7 +106,7 @@ class E3ServiceAdapter(E3Interface):
         rejected = res.get("rejected", 0)
         return SaveResult(inserted=inserted, duplicates=duplicates, rejected=rejected)
 
-    def mark_run_evaluated(self, run_id: str, summary: Dict[str, Any]) -> None:
+    def mark_run_evaluated(self, run_id, summary):
         if self._evaluated_event_ids:
             self.service.mark_events_evaluated(self._evaluated_event_ids)
             self._evaluated_event_ids.clear()

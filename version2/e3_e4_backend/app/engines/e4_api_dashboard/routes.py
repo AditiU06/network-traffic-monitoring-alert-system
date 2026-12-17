@@ -1,4 +1,3 @@
-"""The REST API: every route lives under /api/v1."""
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -25,7 +24,6 @@ def ok(data, status=200):
 
 
 def auth(permission="view"):
-    """Route guard: needs a valid Bearer token, and a role that allows `permission`."""
     def deco(fn):
         @wraps(fn)
         def wrapper(*a, **k):
@@ -47,8 +45,7 @@ def page_args():
     return {"page": request.args.get("page", 1), "size": request.args.get("size", 50)}
 
 
-def _detect_log_type(file_path: Path) -> str:
-    """Detects Zeek log type from #separator/#path/#fields headers or filename."""
+def _detect_log_type(file_path):
     sep = "\t"
     try:
         with open(file_path, "r", encoding="utf-8", errors="replace") as f:
@@ -112,7 +109,6 @@ def health():
     return ok({"status": "ok"})
 
 
-# ---------- login ----------
 @bp.post("/auth/login")
 def login():
     body = parse(LoginRequest, request.get_json(silent=True))
@@ -122,7 +118,7 @@ def login():
     user = svc().get_user_by_username(body.username)
     if not user or not user["is_active"] or not security.verify_password(body.password, user["password_hash"]):
         limiter.fail(body.username)
-        raise ApiError(401, "BAD_CREDENTIALS", "Wrong username or password.")   # same message for both cases
+        raise ApiError(401, "BAD_CREDENTIALS", "Wrong username or password.")
     limiter.clear(body.username)
     token = security.new_token()
     now = datetime.now(timezone.utc)
@@ -148,7 +144,6 @@ def me():
                "permissions": sorted(security.PERMISSIONS.get(u["role_name"], []))})
 
 
-# ---------- runs & uploads ----------
 @bp.get("/logs/files")
 @auth()
 def list_log_files():
@@ -271,7 +266,6 @@ def benchmarks():
     return ok(svc().list_benchmarks(**page_args()))
 
 
-# ---------- logs (events) ----------
 @bp.get("/logs")
 @auth()
 def logs():
@@ -281,7 +275,6 @@ def logs():
                                   from_ts=a.get("from"), to_ts=a.get("to"), **page_args()))
 
 
-# ---------- alerts ----------
 @bp.get("/alerts")
 @auth()
 def alerts():
@@ -304,7 +297,6 @@ def alert_update(alert_id):
     return ok(svc().update_alert_status(alert_id, body.status, g.user["user_id"]))
 
 
-# ---------- dashboard ----------
 @bp.get("/dashboard/summary")
 @auth()
 def summary():

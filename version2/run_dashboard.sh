@@ -12,6 +12,6 @@ echo "Target Pipeline: E4 Dashboard -> PipelineCoordinator -> E1 -> E3 -> E2 -> 
 echo "Dashboard will be available at: http://127.0.0.1:8000"
 echo ""
 
-export PYTHONPATH="$PWD:$PWD/E1_Concurrent_Log_Processing:$PWD/E3_E4_Backend/backend:$PWD/E2_Threat_Detection:$PWD/Integration/Contracts${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH="$PWD:$PWD/e1_log_processing:$PWD/e3_e4_backend:$PWD/e2_threat_detection:$PWD/integration/contracts${PYTHONPATH:+:$PYTHONPATH}"
 
-exec "$PYTHON_BIN" E3_E4_Backend/backend/main.py
+exec "$PYTHON_BIN" e3_e4_backend/main.py

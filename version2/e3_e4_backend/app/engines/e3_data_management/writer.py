@@ -1,4 +1,3 @@
-"""Everything that CHANGES the database. Each function is one all-or-nothing transaction."""
 import sqlite3
 from datetime import datetime, timezone
 
@@ -6,7 +5,7 @@ from app.database.db import transaction
 from .errors import AlertNotFound, InvalidInput, RunNotFound
 from .validation import _opt_int, _opt_ip, to_utc_text, validate_event
 
-CHUNK = 500  # SQLite allows ~999 "?" per query, so look things up in chunks
+CHUNK = 500  # SQLite limits bound parameters to 999 per query
 
 
 def _now():
@@ -17,8 +16,7 @@ def _run_exists(conn, run_id):
     return conn.execute("SELECT 1 FROM processing_run WHERE run_id=?", (run_id,)).fetchone() is not None
 
 
-# ---------- users and login data ----------
-def create_user(conn, role_name, username, email, password_hash, full_name=None) -> int:
+def create_user(conn, role_name, username, email, password_hash, full_name=None):
     with transaction(conn):
         role = conn.execute("SELECT role_id FROM role WHERE role_name=?", (role_name,)).fetchone()
         if not role:
@@ -42,14 +40,12 @@ def create_session(conn, session_id, user_id, token_hash, issued_at, expires_at)
             raise InvalidInput(f"cannot create session: {ex}") from None
 
 
-def revoke_session(conn, session_id) -> bool:
+def revoke_session(conn, session_id):
     with transaction(conn):
         return conn.execute("UPDATE auth_session SET is_revoked=1 WHERE session_id=?", (session_id,)).rowcount > 0
 
 
-# ---------- runs, metrics, parse errors ----------
-def save_processing_run(conn, run: dict) -> str:
-    """Create a run, or update it (status, counts, completed_at) if run_id already exists."""
+def save_processing_run(conn, run):
     try:
         with transaction(conn):
             conn.execute(
@@ -69,7 +65,7 @@ def save_processing_run(conn, run: dict) -> str:
     return run["run_id"]
 
 
-def save_parse_errors(conn, run_id, errors: list) -> int:
+def save_parse_errors(conn, run_id, errors):
     with transaction(conn):
         if not _run_exists(conn, run_id):
             raise RunNotFound(run_id)
@@ -78,8 +74,7 @@ def save_parse_errors(conn, run_id, errors: list) -> int:
     return len(errors)
 
 
-def save_performance_results(conn, run_id, metrics: list, comparison: dict | None = None) -> None:
-    """metrics: one dict per execution mode. comparison: speedup, equivalence_status, mismatch_count."""
+def save_performance_results(conn, run_id, metrics, comparison=None):
     try:
         with transaction(conn):
             if not _run_exists(conn, run_id):
@@ -105,10 +100,7 @@ def save_performance_results(conn, run_id, metrics: list, comparison: dict | Non
         raise InvalidInput(f"cannot save metrics: {ex}") from None
 
 
-# ---------- events ----------
-def insert_events_batch(conn, run_id, events: list) -> dict:
-    """Validate, then insert the good events in ONE transaction.
-    Returns {inserted, rejected, rejected_details, status}. Bad rows are listed, never silently dropped."""
+def insert_events_batch(conn, run_id, events):
     rejected, rows, seen, seen_ordinals = [], [], set(), set()
     with transaction(conn):
         if not _run_exists(conn, run_id):
@@ -131,7 +123,6 @@ def insert_events_batch(conn, run_id, events: list) -> dict:
                 seen_ordinals.add(row[2])
             seen.add(row[0])
             rows.append(row)
-        # skip events that are already stored (makes retries safe)
         ids = [r[0] for r in rows]
         existing = set()
         for k in range(0, len(ids), CHUNK):
@@ -152,8 +143,6 @@ def insert_events_batch(conn, run_id, events: list) -> dict:
                 rejected.append({"index": None, "event_id": r[0], "reason": "record_ordinal already stored for this run"})
             else:
                 fresh.append(r)
-        # protocols we have not seen before are added to the lookup table
-        # In the validation tuple, protocol text is at index 8 (after record_ordinal shifted everything)
         for name in {r[8] for r in fresh if r[8] and r[8] not in protocols}:
             protocols[name] = conn.execute("INSERT INTO protocol (protocol_name) VALUES (?)", (name,)).lastrowid
         conn.executemany(
@@ -169,7 +158,7 @@ def insert_events_batch(conn, run_id, events: list) -> dict:
             "status": "OK" if not rejected else "PARTIAL"}
 
 
-def mark_events_evaluated(conn, event_ids: list) -> int:
+def mark_events_evaluated(conn, event_ids):
     n = 0
     with transaction(conn):
         for k in range(0, len(event_ids), CHUNK):
@@ -178,10 +167,7 @@ def mark_events_evaluated(conn, event_ids: list) -> int:
     return n
 
 
-# ---------- alerts ----------
-def insert_alerts_batch(conn, alerts: list) -> dict:
-    """Save alerts and the events behind them. An alert that repeats (same run, rule, IP, window)
-    is not stored twice; the existing alert's suppression_count goes up by 1 instead."""
+def insert_alerts_batch(conn, alerts):
     inserted = suppressed = 0
     rejected = []
     with transaction(conn):
@@ -234,7 +220,7 @@ def insert_alerts_batch(conn, alerts: list) -> dict:
             "rejected_details": rejected, "status": "OK" if not rejected else "PARTIAL"}
 
 
-def update_alert_status(conn, alert_id, status, user_id=None) -> dict:
+def update_alert_status(conn, alert_id, status, user_id=None):
     status = str(status).upper()
     if status not in ("OPEN", "ACKNOWLEDGED", "RESOLVED"):
         raise InvalidInput("status must be OPEN, ACKNOWLEDGED or RESOLVED")

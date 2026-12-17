@@ -1,9 +1,5 @@
-"""Loads and validates rules.json and the blacklist file."""
-from __future__ import annotations
-
 import ipaddress
 import json
-from typing import Any, List, Optional, Set, Tuple
 
 from .models import Rule, Severity
 
@@ -16,11 +12,11 @@ _VALID_WINDOW_OPS = {"gt", "ge"}
 _VALID_COOLDOWN_KEY_FIELDS = {"src_ip", "dst_ip", "src_port", "dst_port"}
 
 
-def _is_pos_number(v: Any) -> bool:
+def _is_pos_number(v):
     return not isinstance(v, bool) and isinstance(v, (int, float)) and v > 0
 
 
-def _validate_filter(rid: str, flt: Any, context: str) -> None:
+def _validate_filter(rid, flt, context):
     if not isinstance(flt, dict):
         raise ValueError(f"rule {rid}: {context} filter must be an object")
     for field_name, cond in flt.items():
@@ -32,7 +28,7 @@ def _validate_filter(rid: str, flt: Any, context: str) -> None:
                 raise ValueError(f"rule {rid}: {context} filter field {field_name!r} has unsupported operator(s) {sorted(bad_ops)}")
 
 
-def _validate_str_list(rid: str, val: Any, field_name: str, allow_empty: bool = False) -> List[str]:
+def _validate_str_list(rid, val, field_name, allow_empty=False):
     if not isinstance(val, list) or (not allow_empty and not val):
         raise ValueError(f"rule {rid}: {field_name} must be a non-empty list of strings")
     for item in val:
@@ -41,7 +37,7 @@ def _validate_str_list(rid: str, val: Any, field_name: str, allow_empty: bool = 
     return val
 
 
-def load_rules(path: str, include_supplementary: bool = True) -> List[Rule]:
+def load_rules(path, include_supplementary=True):
     with open(path, "r", encoding="utf-8") as fh:
         data = json.load(fh)
     if not isinstance(data, dict) or not isinstance(data.get("rules"), list):
@@ -119,7 +115,7 @@ def load_rules(path: str, include_supplementary: bool = True) -> List[Rule]:
                 comps = d.get("components")
                 if not isinstance(comps, list) or not comps:
                     raise ValueError(f"rule {rid}: window_combo requires a non-empty 'components' list")
-                expected_corr: Optional[Tuple[str, ...]] = None
+                expected_corr = None
                 for idx, c in enumerate(comps):
                     if not isinstance(c, dict):
                         raise ValueError(f"rule {rid}: window_combo component[{idx}] must be an object")
@@ -156,8 +152,7 @@ def load_rules(path: str, include_supplementary: bool = True) -> List[Rule]:
     return rules
 
 
-def load_blacklist(path: str) -> Tuple[Set[str], List[str]]:
-    """One IPv4/IPv6 address per line, '#' starts a comment. Returns (hash set, bad lines)."""
+def load_blacklist(path):
     ips, bad = set(), []
     try:
         fh = open(path, "r", encoding="utf-8")

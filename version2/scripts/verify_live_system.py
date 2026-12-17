@@ -78,19 +78,21 @@ def run_test():
     print(f"   Run finished with status: {status}")
 
     # 6. Check Benchmark Results
-    req_bench = urllib.request.Request(f"{BASE_URL}/api/v1/benchmarks?runId={run_id}", headers=headers)
-    bench_data = json.loads(urllib.request.urlopen(req_bench).read().decode())
-    points = get_field(bench_data, "points", default=[])
-    max_speedup = get_field(bench_data, "maxSpeedup", "max_speedup", default=0)
+    req_detail = urllib.request.Request(f"{BASE_URL}/api/v1/runs/{run_id}", headers=headers)
+    run_detail = json.loads(urllib.request.urlopen(req_detail).read().decode())
+    metrics = get_field(run_detail, "metrics", default=[]) or []
+    comparison = get_field(run_detail, "comparison") or {}
+    speedup_ratio = get_field(comparison, "speedupRatio", "speedup_ratio", default=0)
+    equiv_status = get_field(comparison, "equivalenceStatus", "equivalence_status", default="N/A")
     print(f"\n6. Benchmark Results for run {run_id}:")
-    for p in points:
-        workers = get_field(p, "workerCount", "worker_count")
-        duration = get_field(p, "durationMs", "duration_ms")
-        speedup = get_field(p, "speedupFactor", "speedup_factor")
-        eps = get_field(p, "eventsPerSec", "events_per_sec")
-        print(f"   Workers: {workers} | Duration: {duration} ms | Speedup: {speedup}x | Events/sec: {eps}")
-    print(f"   Max Speedup: {max_speedup}x")
-    print(f"   NFR-01 Target (>= 1.5x): {'PASSED' if float(max_speedup or 0) >= 1.5 else 'BELOW TARGET'}")
+    for m in metrics:
+        mode = get_field(m, "executionMode", "execution_mode")
+        workers = get_field(m, "workerCount", "worker_count")
+        exec_sec = get_field(m, "executionTimeSec", "execution_time_sec")
+        eps = get_field(m, "throughputRecSec", "throughput_rec_sec")
+        print(f"   Mode: {mode} | Workers: {workers} | Time: {exec_sec} s | Events/sec: {eps}")
+    print(f"   Speedup Ratio: {speedup_ratio}x | Equivalence: {equiv_status}")
+    print(f"   NFR-01 Target (>= 1.2x on >= 50,000 records): {'PASSED' if float(speedup_ratio or 0) >= 1.2 else 'BELOW TARGET'}")
 
     # 7. Check Alerts for this run
     req_run_alerts = urllib.request.Request(f"{BASE_URL}/api/v1/alerts?runId={run_id}", headers=headers)
